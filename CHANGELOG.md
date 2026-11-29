@@ -9,6 +9,9 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- Generic `Signature`/`Resolve`/`SectionFilter` resolution ports SenLoom's six
+  checked address rules and Grimoire's unique-and-expected-RVA evidence policy
+  over PE file or loaded bytes, with live `Process` module resolution.
 - New safe `memdiver-image` crate ports SenLoom's bounds-checked PE32/PE32+
   parser for borrowed file and loaded-image bytes, including sections, data
   directories, RVA translation, imports and exports. Core PE export resolution

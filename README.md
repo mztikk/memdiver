@@ -33,6 +33,7 @@ in CI).
 | Read region protection | yes | yes |
 | Change region protection | no | yes |
 | Public slice pattern matching, all/overlapping and unique searches | yes | yes |
+| PE signature scanning, expected-RVA evidence and checked address resolution | yes | yes |
 | Wildcard pattern scan in one module or all modules | yes | yes |
 | Wildcard pattern scan in all readable memory | yes | yes |
 | Typed value scanning | yes | yes |
@@ -236,6 +237,8 @@ fn main() -> Result<(), memdiver::Error> {
 | `Address` | `u64` target address with checked arithmetic and hex formatting. |
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
 | `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
+| `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
+| `Process::resolve_signature_in_module[_of]` | Resolve a signature against a copied loaded PE module using its live base. |
 | `Export` | A named module export and its live address. |
 | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
 | `Protection` | Read / write / execute / guard flags. |

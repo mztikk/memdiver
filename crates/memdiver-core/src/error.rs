@@ -312,6 +312,20 @@ pub enum Error {
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 
+    /// A module-level signature could not be parsed or resolved.
+    #[error("failed to resolve signature {name:?} in module {module:?} in process {pid}: {source}")]
+    Signature {
+        /// PID of the target process.
+        pid: u32,
+        /// Module being scanned or resolved.
+        module: String,
+        /// Signature name.
+        name: String,
+        /// Image parser or signature-resolution failure.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
     /// A module name matches more than one loaded module.
     #[error(
         "module name {name:?} matches multiple modules; use a module handle or a more specific name"

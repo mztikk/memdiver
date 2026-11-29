@@ -19,6 +19,7 @@
 //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
 //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
 //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
+//! | PE signature scanning/resolution | section evidence + checked rules | section evidence + checked rules |
 //! | Process pattern scanning | chunked readable-memory reads | chunked readable-memory reads |
 //! | Typed value scanning / batch I/O | yes | yes |
 //! | Pointer width / chains | ELF class / implicit | `IsWow64Process2` (fallback `IsWow64Process`) / checked pointers |
@@ -75,6 +76,7 @@ mod process;
 mod process_info;
 mod region;
 mod scan;
+mod signature;
 mod strings;
 mod value;
 mod wait;
@@ -88,6 +90,10 @@ pub use privilege::enable_debug_privilege;
 pub use process::{Process, ProcessAccess};
 pub use process_info::ProcessInfo;
 pub use region::{Region, RegionMap};
+pub use signature::{
+    Resolve, ResolvedSignature, SectionFilter, Signature, SignatureError, SignatureMatch,
+    scan_image,
+};
 
 pub use memdiver_sys::Error as OsError;
 pub use memdiver_sys::ErrorKind as OsErrorKind;

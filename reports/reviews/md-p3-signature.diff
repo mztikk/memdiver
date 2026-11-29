@@ -1,0 +1,2743 @@
+# review snapshot: md-p3-signature
+# base commit: 90907b9093e50a18b25e88b473f7a727cc67f9a7
+# branch: main
+
+## changed files (status)
+M	CHANGELOG.md
+M	README.md
+M	STATUS.md
+M	crates/memdiver-core/src/error.rs
+M	crates/memdiver-core/src/lib.rs
+A	crates/memdiver-core/src/signature.rs
+A	crates/memdiver-integration-tests/tests/signature.rs
+M	crates/memdiver/src/lib.rs
+A	reports/md-p3-signature/parity.md
+A	reports/md-p3-signature/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f464bf5..6300ff8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,9 @@ version is bumped for backwards-incompatible changes.
+ 
+ ### Added
+ 
++- Generic `Signature`/`Resolve`/`SectionFilter` resolution ports SenLoom's six
++  checked address rules and Grimoire's unique-and-expected-RVA evidence policy
++  over PE file or loaded bytes, with live `Process` module resolution.
+ - New safe `memdiver-image` crate ports SenLoom's bounds-checked PE32/PE32+
+   parser for borrowed file and loaded-image bytes, including sections, data
+   directories, RVA translation, imports and exports. Core PE export resolution
+diff --git a/README.md b/README.md
+index 88b272b..4c64958 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,7 @@ in CI).
+ | Read region protection | yes | yes |
+ | Change region protection | no | yes |
+ | Public slice pattern matching, all/overlapping and unique searches | yes | yes |
++| PE signature scanning, expected-RVA evidence and checked address resolution | yes | yes |
+ | Wildcard pattern scan in one module or all modules | yes | yes |
+ | Wildcard pattern scan in all readable memory | yes | yes |
+ | Typed value scanning | yes | yes |
+@@ -236,6 +237,8 @@ fn main() -> Result<(), memdiver::Error> {
+ | `Address` | `u64` target address with checked arithmetic and hex formatting. |
+ | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
+ | `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
++| `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
++| `Process::resolve_signature_in_module[_of]` | Resolve a signature against a copied loaded PE module using its live base. |
+ | `Export` | A named module export and its live address. |
+ | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
+ | `Protection` | Read / write / execute / guard flags. |
+diff --git a/STATUS.md b/STATUS.md
+index 98b7db8..559ba0f 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `d3fec0b` (`feat: add public slice pattern scanning`).
+-- Previous review task: `md-p1-pattern` (APPROVED).
+-- Current phase: P2 (`md-p2-image`).
+-- Completed phases: setup, P1.
++- Previous pushed commit: `90907b9` (`feat: add safe PE image parser`).
++- Previous review task: `md-p2-image` (APPROVED).
++- Current phase: P3 (`md-p3-signature`).
++- Completed phases: setup, P1, P2.
+ - Active constraints: source repositories are read-only; every commit requires a blocking extraction review; no crates.io publishing.
+diff --git a/crates/memdiver-core/src/error.rs b/crates/memdiver-core/src/error.rs
+index 4f0cd73..11d740a 100644
+--- a/crates/memdiver-core/src/error.rs
++++ b/crates/memdiver-core/src/error.rs
+@@ -312,6 +312,20 @@ pub enum Error {
+         source: Box<dyn std::error::Error + Send + Sync>,
+     },
+ 
++    /// A module-level signature could not be parsed or resolved.
++    #[error("failed to resolve signature {name:?} in module {module:?} in process {pid}: {source}")]
++    Signature {
++        /// PID of the target process.
++        pid: u32,
++        /// Module being scanned or resolved.
++        module: String,
++        /// Signature name.
++        name: String,
++        /// Image parser or signature-resolution failure.
++        #[source]
++        source: Box<dyn std::error::Error + Send + Sync>,
++    },
++
+     /// A module name matches more than one loaded module.
+     #[error(
+         "module name {name:?} matches multiple modules; use a module handle or a more specific name"
+diff --git a/crates/memdiver-core/src/lib.rs b/crates/memdiver-core/src/lib.rs
+index 31bcd69..ddf8144 100644
+--- a/crates/memdiver-core/src/lib.rs
++++ b/crates/memdiver-core/src/lib.rs
+@@ -19,6 +19,7 @@
+ //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
+ //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
+ //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
++//! | PE signature scanning/resolution | section evidence + checked rules | section evidence + checked rules |
+ //! | Process pattern scanning | chunked readable-memory reads | chunked readable-memory reads |
+ //! | Typed value scanning / batch I/O | yes | yes |
+ //! | Pointer width / chains | ELF class / implicit | `IsWow64Process2` (fallback `IsWow64Process`) / checked pointers |
+@@ -75,6 +76,7 @@ mod process;
+ mod process_info;
+ mod region;
+ mod scan;
++mod signature;
+ mod strings;
+ mod value;
+ mod wait;
+@@ -88,6 +90,10 @@ pub use privilege::enable_debug_privilege;
+ pub use process::{Process, ProcessAccess};
+ pub use process_info::ProcessInfo;
+ pub use region::{Region, RegionMap};
++pub use signature::{
++    Resolve, ResolvedSignature, SectionFilter, Signature, SignatureError, SignatureMatch,
++    scan_image,
++};
+ 
+ pub use memdiver_sys::Error as OsError;
+ pub use memdiver_sys::ErrorKind as OsErrorKind;
+diff --git a/crates/memdiver-core/src/signature.rs b/crates/memdiver-core/src/signature.rs
+new file mode 100644
+index 0000000..8bb27e8
+--- /dev/null
++++ b/crates/memdiver-core/src/signature.rs
+@@ -0,0 +1,1222 @@
++//! Generic PE signature scanning and address resolution.
++
++use memdiver_image::{ImageLayout, PeError, PeImage};
++use thiserror::Error;
++
++use crate::{Address, Error, Module, Pattern, Process, Result};
++
++/// Which sections a signature may match in.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++#[non_exhaustive]
++pub enum SectionFilter {
++    /// Any file-backed section.
++    Any,
++    /// Only sections declaring `IMAGE_SCN_MEM_EXECUTE`.
++    Executable,
++    /// Only non-executable sections.
++    Data,
++}
++
++impl SectionFilter {
++    /// Returns `true` when a section with this executable flag is eligible.
++    #[must_use]
++    pub const fn allows(self, executable: bool) -> bool {
++        match self {
++            Self::Any => true,
++            Self::Executable => executable,
++            Self::Data => !executable,
++        }
++    }
++}
++
++/// How to turn one pattern match into a usable address.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++#[non_exhaustive]
++pub enum Resolve {
++    /// The matched address itself.
++    Match,
++    /// A function entry `distance` bytes before the match.
++    MatchMinus {
++        /// Bytes from the function entry to the match.
++        distance: u64,
++    },
++    /// A 32-bit PC-relative displacement inside a matched instruction.
++    Rel32 {
++        /// Byte offset of the displacement relative to the match.
++        operand_offset: usize,
++        /// Byte offset of the next instruction relative to the match.
++        next_instruction_offset: usize,
++    },
++    /// A pointer-sized absolute address stored at an offset in the match.
++    AbsolutePointer {
++        /// Byte offset of the pointer relative to the match.
++        operand_offset: usize,
++    },
++    /// A 32-bit absolute address operand.
++    AddressOperand32 {
++        /// Byte offset of the operand relative to the match.
++        operand_offset: usize,
++    },
++    /// A 32-bit RIP-relative displacement.
++    RipRelative32 {
++        /// Byte offset of the displacement relative to the match.
++        operand_offset: usize,
++        /// Total instruction length containing the displacement.
++        instruction_length: usize,
++    },
++}
++
++/// A named pattern and its resolution/evidence policy.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Signature {
++    name: String,
++    pattern: Pattern,
++    expected_rva: Option<u32>,
++    sections: SectionFilter,
++    resolve: Resolve,
++}
++
++impl Signature {
++    /// Creates a signature with `Match`, `Any`, and no expected RVA.
++    #[must_use]
++    pub fn new(name: impl Into<String>, pattern: Pattern) -> Self {
++        Self {
++            name: name.into(),
++            pattern,
++            expected_rva: None,
++            sections: SectionFilter::Any,
++            resolve: Resolve::Match,
++        }
++    }
++
++    /// Parses a pattern into a signature with `Match`, `Any`, and no expected RVA.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`SignatureError::InvalidPattern`] when the pattern is malformed.
++    pub fn parse(
++        name: impl Into<String>,
++        pattern: &str,
++    ) -> std::result::Result<Self, SignatureError> {
++        let name = name.into();
++        let pattern = Pattern::parse(pattern).map_err(|source| SignatureError::InvalidPattern {
++            name: name.clone(),
++            source: Box::new(source),
++        })?;
++        Ok(Self::new(name, pattern))
++    }
++
++    /// Requires the unique match to be at this RVA.
++    #[must_use]
++    pub const fn with_expected_rva(mut self, rva: u32) -> Self {
++        self.expected_rva = Some(rva);
++        self
++    }
++
++    /// Sets the section filter.
++    #[must_use]
++    pub const fn with_sections(mut self, sections: SectionFilter) -> Self {
++        self.sections = sections;
++        self
++    }
++
++    /// Sets the address-resolution rule.
++    #[must_use]
++    pub const fn with_resolve(mut self, resolve: Resolve) -> Self {
++        self.resolve = resolve;
++        self
++    }
++
++    /// Returns the stable signature name.
++    #[must_use]
++    pub fn name(&self) -> &str {
++        &self.name
++    }
++
++    /// Returns the compiled pattern.
++    #[must_use]
++    pub fn pattern(&self) -> &Pattern {
++        &self.pattern
++    }
++
++    /// Returns the expected match RVA used as mandatory evidence, if present.
++    #[must_use]
++    pub const fn expected_rva(&self) -> Option<u32> {
++        self.expected_rva
++    }
++
++    /// Returns the section filter.
++    #[must_use]
++    pub const fn sections(&self) -> SectionFilter {
++        self.sections
++    }
++
++    /// Returns the resolution rule.
++    #[must_use]
++    pub const fn resolve_rule(&self) -> Resolve {
++        self.resolve
++    }
++
++    /// Finds exactly one match and applies this signature's resolution rule.
++    ///
++    /// The result's live address is relative to the image's preferred base.
++    /// Use [`Signature::resolve_at_base`] for an alternate live base.
++    ///
++    /// # Errors
++    ///
++    /// Fails closed for malformed/missing matches, ambiguity, expected-RVA
++    /// disagreement, unreadable operands, null targets, and overflow.
++    pub fn resolve(
++        &self,
++        image: &PeImage<'_>,
++    ) -> std::result::Result<ResolvedSignature, SignatureError> {
++        let base = Address::new(image.image_base());
++        self.resolve_at_base(image, base)
++    }
++
++    /// Finds exactly one match and resolves it against `base`.
++    ///
++    /// # Errors
++    ///
++    /// Same failures as [`Signature::resolve`].
++    pub fn resolve_at_base(
++        &self,
++        image: &PeImage<'_>,
++        base: Address,
++    ) -> std::result::Result<ResolvedSignature, SignatureError> {
++        let matches = scan_image(image, &self.pattern, self.sections)?;
++        match matches.as_slice() {
++            [] => Err(SignatureError::Missing {
++                name: self.name.clone(),
++            }),
++            [matched] => {
++                if let Some(expected) = self.expected_rva {
++                    if expected != matched.rva {
++                        return Err(SignatureError::UnexpectedRva {
++                            name: self.name.clone(),
++                            expected,
++                            found: matched.rva,
++                        });
++                    }
++                }
++                let (address, resolved_rva) = self.resolve_match(image, matched, base)?;
++                if address.is_null() {
++                    return Err(self.invalid("resolved to a null address"));
++                }
++                Ok(ResolvedSignature {
++                    address,
++                    resolved_rva,
++                    matched: *matched,
++                })
++            }
++            many => Err(SignatureError::Ambiguous {
++                name: self.name.clone(),
++                count: many.len(),
++            }),
++        }
++    }
++
++    fn resolve_match(
++        &self,
++        image: &PeImage<'_>,
++        matched: &SignatureMatch,
++        base: Address,
++    ) -> std::result::Result<(Address, Option<u32>), SignatureError> {
++        match self.resolve {
++            Resolve::Match => Ok((
++                rva_address(base, matched.rva, image.is_64_bit(), &self.name)?,
++                Some(matched.rva),
++            )),
++            Resolve::MatchMinus { distance } => {
++                let distance = u32::try_from(distance)
++                    .map_err(|_| self.invalid("match distance exceeds 32 bits"))?;
++                let rva = matched.rva.checked_sub(distance).ok_or_else(|| {
++                    self.invalid("match is closer to the image start than its entry distance")
++                })?;
++                Ok((
++                    rva_address(base, rva, image.is_64_bit(), &self.name)?,
++                    Some(rva),
++                ))
++            }
++            Resolve::Rel32 {
++                operand_offset,
++                next_instruction_offset,
++            } => {
++                self.validate_relative(operand_offset, next_instruction_offset)?;
++                let target = relative_target(
++                    image,
++                    &self.name,
++                    matched.rva,
++                    operand_offset,
++                    next_instruction_offset,
++                )?;
++                Ok((
++                    rva_address(base, target, image.is_64_bit(), &self.name)?,
++                    Some(target),
++                ))
++            }
++            Resolve::AbsolutePointer { operand_offset } => {
++                let operand = operand_address(matched.rva, operand_offset, &self.name)?;
++                let width = if image.is_64_bit() { 8 } else { 4 };
++                self.validate_operand(operand_offset, width)?;
++                let bytes = self.read(image, operand, width)?;
++                let value = if width == 8 {
++                    u64::from_le_bytes(
++                        bytes
++                            .try_into()
++                            .map_err(|_| self.invalid("truncated pointer operand"))?,
++                    )
++                } else {
++                    u64::from(u32::from_le_bytes(
++                        bytes
++                            .try_into()
++                            .map_err(|_| self.invalid("truncated pointer operand"))?,
++                    ))
++                };
++                if value == 0 {
++                    return Err(self.invalid("absolute pointer operand is null"));
++                }
++                Ok((Address::new(value), None))
++            }
++            Resolve::AddressOperand32 { operand_offset } => {
++                self.validate_operand(operand_offset, 4)?;
++                let operand = operand_address(matched.rva, operand_offset, &self.name)?;
++                let bytes = self.read(image, operand, 4)?;
++                let value = u32::from_le_bytes(
++                    bytes
++                        .try_into()
++                        .map_err(|_| self.invalid("truncated address operand"))?,
++                );
++                if value == 0 {
++                    return Err(self.invalid("address operand is null"));
++                }
++                let address = Address::new(u64::from(value));
++                let end = base
++                    .checked_add(u64::from(image.size_of_image()))
++                    .ok_or_else(|| self.invalid("image end overflows"))?;
++                if address < base || address >= end {
++                    return Err(self.invalid("address operand points outside the image"));
++                }
++                Ok((address, None))
++            }
++            Resolve::RipRelative32 {
++                operand_offset,
++                instruction_length,
++            } => {
++                self.validate_relative(operand_offset, instruction_length)?;
++                let target = relative_target(
++                    image,
++                    &self.name,
++                    matched.rva,
++                    operand_offset,
++                    instruction_length,
++                )?;
++                Ok((
++                    rva_address(base, target, image.is_64_bit(), &self.name)?,
++                    Some(target),
++                ))
++            }
++        }
++    }
++
++    fn validate_relative(
++        &self,
++        operand_offset: usize,
++        next_instruction_offset: usize,
++    ) -> std::result::Result<(), SignatureError> {
++        let operand_end = operand_offset
++            .checked_add(4)
++            .ok_or_else(|| self.invalid("operand offset overflows"))?;
++        if next_instruction_offset < operand_end {
++            return Err(self.invalid("next instruction does not cover the 32-bit operand"));
++        }
++        if next_instruction_offset > self.pattern.len() {
++            return Err(self.invalid("instruction extends beyond the matched pattern"));
++        }
++        Ok(())
++    }
++
++    fn validate_operand(
++        &self,
++        operand_offset: usize,
++        width: usize,
++    ) -> std::result::Result<(), SignatureError> {
++        let end = operand_offset
++            .checked_add(width)
++            .ok_or_else(|| self.invalid("operand offset overflows"))?;
++        if end > self.pattern.len() {
++            return Err(self.invalid("operand extends beyond the matched pattern"));
++        }
++        Ok(())
++    }
++
++    fn read<'a>(
++        &self,
++        image: &'a PeImage<'a>,
++        rva: u32,
++        length: usize,
++    ) -> std::result::Result<&'a [u8], SignatureError> {
++        image
++            .read_rva(rva, length)
++            .map_err(|source| SignatureError::ResolutionRead {
++                name: self.name.clone(),
++                rva,
++                length,
++                source,
++            })
++    }
++
++    fn invalid(&self, reason: impl Into<String>) -> SignatureError {
++        SignatureError::InvalidResolution {
++            name: self.name.clone(),
++            reason: reason.into(),
++        }
++    }
++}
++
++/// One section-local pattern match.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct SignatureMatch {
++    /// RVA of the first matched byte.
++    pub rva: u32,
++    /// Offset in the borrowed file or loaded-image bytes.
++    pub file_offset: usize,
++    /// Zero-based section table index containing the match.
++    pub section: usize,
++    /// Offset from the start of the containing section.
++    pub offset: usize,
++}
++
++/// A resolved signature with its match evidence.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct ResolvedSignature {
++    /// Resolved target address.
++    pub address: Address,
++    /// Resolved RVA for image-relative rules, `None` for absolute operands.
++    pub resolved_rva: Option<u32>,
++    /// Evidence of the unique pattern match.
++    pub matched: SignatureMatch,
++}
++
++/// Failure while parsing or resolving a signature.
++#[derive(Debug, Error)]
++#[non_exhaustive]
++pub enum SignatureError {
++    /// The pattern text is malformed.
++    #[error("signature {name:?} has an invalid pattern: {source}")]
++    InvalidPattern {
++        /// Signature name.
++        name: String,
++        /// Pattern parser failure.
++        #[source]
++        source: Box<Error>,
++    },
++    /// The signature does not occur.
++    #[error("signature {name:?} did not match")]
++    Missing {
++        /// Signature name.
++        name: String,
++    },
++    /// The signature occurs more than once.
++    #[error("signature {name:?} matched {count} times")]
++    Ambiguous {
++        /// Signature name.
++        name: String,
++        /// Exact number of matches.
++        count: usize,
++    },
++    /// The unique match is not at the recorded evidence RVA.
++    #[error("signature {name:?} matched at RVA {found:#x}; evidence says {expected:#x}")]
++    UnexpectedRva {
++        /// Signature name.
++        name: String,
++        /// Expected match RVA.
++        expected: u32,
++        /// Found match RVA.
++        found: u32,
++    },
++    /// A complete section could not be read for scanning.
++    #[error("section {section} cannot be read for signature scanning: {source}")]
++    SectionRead {
++        /// Section table index.
++        section: usize,
++        /// Parser bounds failure.
++        #[source]
++        source: PeError,
++    },
++    /// A resolution operand could not be read.
++    #[error("signature {name:?} cannot read {length} bytes at RVA {rva:#x}: {source}")]
++    ResolutionRead {
++        /// Signature name.
++        name: String,
++        /// Operand RVA.
++        rva: u32,
++        /// Operand length.
++        length: usize,
++        /// Parser bounds failure.
++        #[source]
++        source: PeError,
++    },
++    /// A match or resolution rule is inconsistent or overflows.
++    #[error("signature {name:?} cannot resolve: {reason}")]
++    InvalidResolution {
++        /// Signature name.
++        name: String,
++        /// Description of the inconsistency.
++        reason: String,
++    },
++}
++
++fn operand_address(
++    match_rva: u32,
++    operand_offset: usize,
++    name: &str,
++) -> std::result::Result<u32, SignatureError> {
++    let offset = u32::try_from(operand_offset).map_err(|_| SignatureError::InvalidResolution {
++        name: name.to_owned(),
++        reason: "operand offset exceeds 32 bits".to_owned(),
++    })?;
++    match_rva
++        .checked_add(offset)
++        .ok_or_else(|| SignatureError::InvalidResolution {
++            name: name.to_owned(),
++            reason: "operand RVA overflow".to_owned(),
++        })
++}
++
++fn relative_target(
++    image: &PeImage<'_>,
++    name: &str,
++    match_rva: u32,
++    operand_offset: usize,
++    next_instruction_offset: usize,
++) -> std::result::Result<u32, SignatureError> {
++    let invalid = |reason: &str| SignatureError::InvalidResolution {
++        name: name.to_owned(),
++        reason: reason.to_owned(),
++    };
++    let operand = operand_address(match_rva, operand_offset, name)?;
++    let next_offset = u32::try_from(next_instruction_offset)
++        .map_err(|_| invalid("next instruction offset exceeds 32 bits"))?;
++    let next_rva = match_rva
++        .checked_add(next_offset)
++        .ok_or_else(|| invalid("next-instruction RVA overflow"))?;
++    let bytes = image
++        .read_rva(operand, 4)
++        .map_err(|source| SignatureError::ResolutionRead {
++            name: name.to_owned(),
++            rva: operand,
++            length: 4,
++            source,
++        })?;
++    let displacement = i32::from_le_bytes(
++        bytes
++            .try_into()
++            .map_err(|_| invalid("truncated relative displacement"))?,
++    );
++    let target = i128::from(next_rva) + i128::from(displacement);
++    u32::try_from(target).map_err(|_| invalid("relative target is outside the image RVA space"))
++}
++
++fn rva_address(
++    base: Address,
++    rva: u32,
++    is_64_bit: bool,
++    name: &str,
++) -> std::result::Result<Address, SignatureError> {
++    let address =
++        base.checked_add(u64::from(rva))
++            .ok_or_else(|| SignatureError::InvalidResolution {
++                name: name.to_owned(),
++                reason: "resolved address overflow".to_owned(),
++            })?;
++    if !is_64_bit && address.get() > u64::from(u32::MAX) {
++        return Err(SignatureError::InvalidResolution {
++            name: name.to_owned(),
++            reason: "resolved address exceeds the 32-bit address space".to_owned(),
++        });
++    }
++    Ok(address)
++}
++
++/// Finds every section-local match of `pattern`, in RVA order across sections.
++///
++/// Matches never span section boundaries. Each entry includes the backing-byte
++/// offset, which is a file offset for [`ImageLayout::File`] and an RVA-based
++/// loaded-image offset for [`ImageLayout::Loaded`].
++///
++/// # Errors
++///
++/// Returns [`SignatureError::SectionRead`] when a complete eligible section is
++/// unavailable in the borrowed bytes, or overflow details for a match.
++pub fn scan_image(
++    image: &PeImage<'_>,
++    pattern: &Pattern,
++    sections: SectionFilter,
++) -> std::result::Result<Vec<SignatureMatch>, SignatureError> {
++    let mut matches = Vec::new();
++    for (index, section) in image.sections().iter().enumerate() {
++        if !sections.allows(section.is_executable()) {
++            continue;
++        }
++        let length = match image.layout() {
++            ImageLayout::File => section.size_of_raw_data,
++            ImageLayout::Loaded => section.virtual_span(),
++        };
++        let length = usize::try_from(length).unwrap_or(usize::MAX);
++        if length == 0 {
++            continue;
++        }
++        let bytes = image
++            .read_rva(section.virtual_address, length)
++            .map_err(|source| SignatureError::SectionRead {
++                section: index,
++                source,
++            })?;
++        for offset in pattern.find_all(bytes) {
++            let rva = section
++                .virtual_address
++                .checked_add(u32::try_from(offset).map_err(|_| {
++                    SignatureError::InvalidResolution {
++                        name: pattern.to_string(),
++                        reason: "section offset exceeds 32 bits".to_owned(),
++                    }
++                })?)
++                .ok_or_else(|| SignatureError::InvalidResolution {
++                    name: pattern.to_string(),
++                    reason: "match RVA overflow".to_owned(),
++                })?;
++            let file_offset =
++                image
++                    .rva_to_offset(rva)
++                    .ok_or_else(|| SignatureError::InvalidResolution {
++                        name: pattern.to_string(),
++                        reason: "match is not backed by the borrowed bytes".to_owned(),
++                    })?;
++            matches.push(SignatureMatch {
++                rva,
++                file_offset,
++                section: index,
++                offset,
++            });
++        }
++    }
++    matches.sort_by_key(|matched| matched.rva);
++    Ok(matches)
++}
++
++impl Process {
++    /// Resolves a signature in a loaded PE module named `module`.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error::ModuleNotFound`], [`Error::AmbiguousModuleName`], the
++    /// read/allocation error for copying the module, or [`Error::Signature`]
++    /// for an invalid image or failed resolution.
++    pub fn resolve_signature_in_module(
++        &self,
++        module: &str,
++        signature: &Signature,
++    ) -> Result<ResolvedSignature> {
++        let module = self.require_module(module)?;
++        self.resolve_signature_in_module_of(&module, signature)
++    }
++
++    /// Resolves a signature in a specific loaded PE module.
++    ///
++    /// The copied loaded-image bytes are read through the pinned process
++    /// handle. Resolution uses the module's live base; when the signature has
++    /// an expected RVA, it is mandatory evidence on every path.
++    ///
++    /// # Errors
++    ///
++    /// Returns the read/allocation error for copying the module, or
++    /// [`Error::Signature`] when the headers are not PE, the image does not fit
++    /// the live module, or resolution fails.
++    pub fn resolve_signature_in_module_of(
++        &self,
++        module: &Module,
++        signature: &Signature,
++    ) -> Result<ResolvedSignature> {
++        let Some(header_len) = usize::try_from(module.size())
++            .ok()
++            .filter(|size| *size > 0)
++            .map(|size| size.min(64 * 1024))
++        else {
++            return Err(signature_error(
++                self.pid,
++                module,
++                signature,
++                "module does not fit this host",
++            ));
++        };
++        let header = self.read_bytes(module.base(), header_len)?;
++        let parsed = PeImage::parse_with_layout(&header, ImageLayout::Loaded).map_err(|error| {
++            Error::Signature {
++                pid: self.pid,
++                module: module.name().to_owned(),
++                name: signature.name().to_owned(),
++                source: Box::new(error),
++            }
++        })?;
++        let image_len = usize::try_from(parsed.size_of_image()).map_err(|_| Error::Signature {
++            pid: self.pid,
++            module: module.name().to_owned(),
++            name: signature.name().to_owned(),
++            source: Box::new(SignatureError::InvalidResolution {
++                name: signature.name().to_owned(),
++                reason: "image size does not fit this host".to_owned(),
++            }),
++        })?;
++        if image_len < header_len || u64::from(parsed.size_of_image()) > module.size() {
++            return Err(signature_error(
++                self.pid,
++                module,
++                signature,
++                "declared image size does not fit the live module",
++            ));
++        }
++
++        let mut image = Vec::new();
++        image
++            .try_reserve_exact(image_len)
++            .map_err(|source| Error::Allocation {
++                len: image_len,
++                source,
++            })?;
++        image.resize(image_len, 0);
++        image[..header.len()].copy_from_slice(&header);
++        for section in parsed.sections() {
++            let length = usize::try_from(section.virtual_span()).unwrap_or(usize::MAX);
++            if length == 0 {
++                continue;
++            }
++            let start = usize::try_from(section.virtual_address).map_err(|_| Error::Signature {
++                pid: self.pid,
++                module: module.name().to_owned(),
++                name: signature.name().to_owned(),
++                source: Box::new(SignatureError::InvalidResolution {
++                    name: signature.name().to_owned(),
++                    reason: "section RVA does not fit this host".to_owned(),
++                }),
++            })?;
++            let end = start.checked_add(length).ok_or_else(|| Error::Signature {
++                pid: self.pid,
++                module: module.name().to_owned(),
++                name: signature.name().to_owned(),
++                source: Box::new(SignatureError::InvalidResolution {
++                    name: signature.name().to_owned(),
++                    reason: "section range overflows".to_owned(),
++                }),
++            })?;
++            if end > image_len {
++                return Err(signature_error(
++                    self.pid,
++                    module,
++                    signature,
++                    "section extends beyond SizeOfImage",
++                ));
++            }
++            let address = module
++                .base()
++                .checked_add(u64::from(section.virtual_address))
++                .ok_or_else(|| Error::Signature {
++                    pid: self.pid,
++                    module: module.name().to_owned(),
++                    name: signature.name().to_owned(),
++                    source: Box::new(SignatureError::InvalidResolution {
++                        name: signature.name().to_owned(),
++                        reason: "section address overflow".to_owned(),
++                    }),
++                })?;
++            self.read(address, &mut image[start..end])?;
++        }
++
++        let image = PeImage::parse_with_layout(&image, ImageLayout::Loaded).map_err(|error| {
++            Error::Signature {
++                pid: self.pid,
++                module: module.name().to_owned(),
++                name: signature.name().to_owned(),
++                source: Box::new(error),
++            }
++        })?;
++        signature
++            .resolve_at_base(&image, module.base())
++            .map_err(|error| Error::Signature {
++                pid: self.pid,
++                module: module.name().to_owned(),
++                name: signature.name().to_owned(),
++                source: Box::new(error),
++            })
++    }
++}
++
++fn signature_error(pid: u32, module: &Module, signature: &Signature, reason: &str) -> Error {
++    Error::Signature {
++        pid,
++        module: module.name().to_owned(),
++        name: signature.name().to_owned(),
++        source: Box::new(SignatureError::InvalidResolution {
++            name: signature.name().to_owned(),
++            reason: reason.to_owned(),
++        }),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn put16(bytes: &mut [u8], offset: usize, value: u16) {
++        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
++    }
++
++    fn put32(bytes: &mut [u8], offset: usize, value: u32) {
++        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
++    }
++
++    fn put64(bytes: &mut [u8], offset: usize, value: u64) {
++        bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
++    }
++
++    /// PE32/PE32+ with unique `.text` and `.rdata` operand fixtures.
++    fn fixture(is_64: bool) -> Vec<u8> {
++        let mut file = vec![0x90_u8; 0xC00];
++        file[..2].copy_from_slice(b"MZ");
++        put32(&mut file, 0x3C, 0x80);
++        file[0x80..0x84].copy_from_slice(b"PE\0\0");
++        put16(&mut file, 0x84, if is_64 { 0x8664 } else { 0x014C });
++        put16(&mut file, 0x86, 2);
++        put16(&mut file, 0x94, if is_64 { 0xF0 } else { 0xE0 });
++        let optional = 0x98;
++        put16(&mut file, optional, if is_64 { 0x20B } else { 0x10B });
++        put32(&mut file, optional + 16, 0x1000);
++        if is_64 {
++            put64(&mut file, optional + 24, 0x0000_0001_4000_0000);
++        } else {
++            put32(&mut file, optional + 28, 0x0040_0000);
++        }
++        put32(&mut file, optional + 32, 0x1000);
++        put32(&mut file, optional + 36, 0x200);
++        put32(&mut file, optional + 56, 0x3000);
++        put32(&mut file, optional + 60, 0x400);
++        let count_offset = if is_64 { 108 } else { 92 };
++        put32(&mut file, optional + count_offset, 16);
++        let table = optional + if is_64 { 0xF0 } else { 0xE0 };
++        file[table..table + 8].copy_from_slice(b".text\0\0\0");
++        put32(&mut file, table + 8, 0x400);
++        put32(&mut file, table + 12, 0x1000);
++        put32(&mut file, table + 16, 0x400);
++        put32(&mut file, table + 20, 0x400);
++        put32(&mut file, table + 36, 0x6000_0020);
++        file[table + 40..table + 48].copy_from_slice(b".rdata\0\0");
++        put32(&mut file, table + 48, 0x400);
++        put32(&mut file, table + 52, 0x2000);
++        put32(&mut file, table + 56, 0x400);
++        put32(&mut file, table + 60, 0x800);
++        put32(&mut file, table + 76, 0x4000_0040);
++
++        let text = 0x400;
++        file[text..text + 6].copy_from_slice(&[0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10]);
++        file[text + 0x10..text + 0x15].copy_from_slice(&[0xE8, 0x10, 0x00, 0x00, 0x00]);
++        file[text + 0x30..text + 0x33].copy_from_slice(&[0x48, 0x8B, 0x05]);
++        put32(&mut file, text + 0x33, 0x20);
++        file[text + 0x40..text + 0x43].copy_from_slice(&[0x48, 0x8B, 0x05]);
++        put32(&mut file, text + 0x43, 0xFFFF_FFF0_u32);
++        file[text + 0x50..text + 0x53].copy_from_slice(&[0x48, 0x8B, 0x05]);
++        put32(&mut file, text + 0x53, 0xFFFF_E000_u32);
++        file[text + 0x200..text + 0x204].copy_from_slice(&[0xAA, 0xAA, 0xAA, 0x00]);
++        if is_64 {
++            put64(&mut file, text + 0x100, 0x0000_0001_4000_2044);
++        } else {
++            put32(&mut file, text + 0x100, 0x0040_2044);
++        }
++        put32(&mut file, 0x820, 0x0040_2000);
++        file
++    }
++
++    fn loaded(file: &[u8]) -> Vec<u8> {
++        let image = PeImage::parse(file).expect("file fixture");
++        let mut loaded = vec![0; image.size_of_image() as usize];
++        loaded[..0x400].copy_from_slice(&file[..0x400]);
++        for section in image.sections() {
++            let raw = section.pointer_to_raw_data as usize;
++            let rva = section.virtual_address as usize;
++            let size = section.size_of_raw_data as usize;
++            loaded[rva..rva + size].copy_from_slice(&file[raw..raw + size]);
++        }
++        loaded
++    }
++
++    fn parse(data: &[u8], layout: ImageLayout) -> PeImage<'_> {
++        PeImage::parse_with_layout(data, layout).expect("fixture image")
++    }
++
++    #[test]
++    fn section_filters_select_only_eligible_sections() {
++        for is_64 in [false, true] {
++            let file = fixture(is_64);
++            let image = parse(&file, ImageLayout::File);
++            let text = scan_image(
++                &image,
++                &Pattern::exact(&[0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10]),
++                SectionFilter::Executable,
++            )
++            .expect("text scan");
++            assert_eq!(text.len(), 1);
++            assert_eq!(text[0].section, 0);
++            assert!(
++                scan_image(
++                    &image,
++                    &Pattern::exact(&[0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10]),
++                    SectionFilter::Data
++                )
++                .expect("data scan")
++                .is_empty()
++            );
++        }
++    }
++
++    #[test]
++    fn file_and_loaded_scans_share_rva_evidence() {
++        let file = fixture(false);
++        let loaded = loaded(&file);
++        let pattern = Pattern::exact(&[0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10]);
++        let file_image = parse(&file, ImageLayout::File);
++        let loaded_image = parse(&loaded, ImageLayout::Loaded);
++        let file_match = scan_image(&file_image, &pattern, SectionFilter::Any)
++            .expect("file scan")
++            .pop()
++            .expect("file match");
++        let loaded_match = scan_image(&loaded_image, &pattern, SectionFilter::Any)
++            .expect("loaded scan")
++            .pop()
++            .expect("loaded match");
++        assert_eq!(file_match.rva, 0x1000);
++        assert_eq!(loaded_match.rva, 0x1000);
++        assert_eq!(file_match.file_offset, 0x400);
++        assert_eq!(loaded_match.file_offset, 0x1000);
++    }
++
++    #[test]
++    fn matches_do_not_cross_sections() {
++        let mut file = fixture(false);
++        file[0x7FE..0x802].copy_from_slice(&[0x01, 0x02, 0x03, 0x04]);
++        let image = parse(&file, ImageLayout::File);
++        let pattern = Pattern::exact(&[0x01, 0x02, 0x03, 0x04]);
++        assert!(
++            scan_image(&image, &pattern, SectionFilter::Any)
++                .expect("scan")
++                .is_empty()
++        );
++    }
++
++    #[test]
++    fn resolves_match_match_minus_relative_and_absolute_pointer() {
++        for is_64 in [false, true] {
++            let file = fixture(is_64);
++            let image = parse(&file, ImageLayout::File);
++            let base = if is_64 {
++                Address::new(0x0000_0001_4000_0000)
++            } else {
++                Address::new(0x0040_0000)
++            };
++
++            let matched = Signature::parse("prologue", "55 8B EC 83 EC 10")
++                .expect("pattern")
++                .with_sections(SectionFilter::Executable)
++                .resolve_at_base(&image, base)
++                .expect("match");
++            assert_eq!(matched.address, base.checked_add(0x1000).expect("address"));
++            assert_eq!(matched.resolved_rva, Some(0x1000));
++            assert_eq!(matched.matched.file_offset, 0x400);
++
++            let entry = Signature::parse("entry", "E8 ?? ?? ?? ??")
++                .expect("pattern")
++                .with_sections(SectionFilter::Executable)
++                .with_resolve(Resolve::MatchMinus { distance: 0x10 })
++                .resolve_at_base(&image, base)
++                .expect("match minus");
++            assert_eq!(entry.address, base.checked_add(0x1000).expect("address"));
++
++            let relative = Signature::parse("call", "E8 ?? ?? ?? ??")
++                .expect("pattern")
++                .with_sections(SectionFilter::Executable)
++                .with_resolve(Resolve::Rel32 {
++                    operand_offset: 1,
++                    next_instruction_offset: 5,
++                })
++                .resolve_at_base(&image, base)
++                .expect("rel32");
++            assert_eq!(relative.address, base.checked_add(0x1025).expect("address"));
++            assert_eq!(relative.resolved_rva, Some(0x1025));
++
++            let pointer_bytes = if is_64 {
++                0x0000_0001_4000_2044_u64.to_le_bytes().to_vec()
++            } else {
++                0x0040_2044_u32.to_le_bytes().to_vec()
++            };
++            let pattern_text = pointer_bytes
++                .iter()
++                .map(|byte| format!("{byte:02X}"))
++                .collect::<Vec<_>>()
++                .join(" ");
++            let pointer = Signature::parse("pointer", &pattern_text)
++                .expect("pattern")
++                .with_sections(SectionFilter::Executable)
++                .with_resolve(Resolve::AbsolutePointer { operand_offset: 0 })
++                .resolve_at_base(&image, base)
++                .expect("pointer");
++            assert_eq!(
++                pointer.address,
++                Address::new(if is_64 {
++                    0x0000_0001_4000_2044
++                } else {
++                    0x0040_2044
++                })
++            );
++        }
++    }
++
++    #[test]
++    fn resolves_address_operands_and_rip_relative_targets() {
++        let file = fixture(false);
++        let image = parse(&file, ImageLayout::File);
++        let base = Address::new(0x0040_0000);
++        let operand = Signature::parse("global", "00 20 40 00")
++            .expect("pattern")
++            .with_sections(SectionFilter::Data)
++            .with_resolve(Resolve::AddressOperand32 { operand_offset: 0 })
++            .resolve_at_base(&image, base)
++            .expect("address operand");
++        assert_eq!(operand.address, Address::new(0x0040_2000));
++        assert_eq!(operand.resolved_rva, None);
++
++        let file = fixture(true);
++        let image = parse(&file, ImageLayout::File);
++        let base = Address::new(0x0000_0001_4000_0000);
++        let positive = Signature::parse("rip-positive", "48 8B 05 20 00 00 00")
++            .expect("pattern")
++            .with_resolve(Resolve::RipRelative32 {
++                operand_offset: 3,
++                instruction_length: 7,
++            })
++            .resolve_at_base(&image, base)
++            .expect("positive rip");
++        assert_eq!(positive.address, base.checked_add(0x1057).expect("address"));
++
++        let negative = Signature::parse("rip-negative", "48 8B 05 F0 FF FF FF")
++            .expect("pattern")
++            .with_resolve(Resolve::RipRelative32 {
++                operand_offset: 3,
++                instruction_length: 7,
++            })
++            .resolve_at_base(&image, base)
++            .expect("negative rip");
++        assert_eq!(negative.address, base.checked_add(0x1037).expect("address"));
++    }
++
++    #[test]
++    fn expected_rva_is_mandatory_evidence() {
++        let file = fixture(false);
++        let image = parse(&file, ImageLayout::File);
++        let signature = Signature::parse("prologue", "55 8B EC 83 EC 10")
++            .expect("pattern")
++            .with_expected_rva(0x1001);
++        assert!(matches!(
++            signature.resolve(&image),
++            Err(SignatureError::UnexpectedRva {
++                expected: 0x1001,
++                found: 0x1000,
++                ..
++            })
++        ));
++        assert!(
++            Signature::parse("prologue", "55 8B EC 83 EC 10")
++                .expect("pattern")
++                .with_expected_rva(0x1000)
++                .resolve(&image)
++                .is_ok()
++        );
++    }
++
++    #[test]
++    fn missing_ambiguous_and_malformed_signatures_fail_closed() {
++        let file = fixture(false);
++        let image = parse(&file, ImageLayout::File);
++        assert!(matches!(
++            Signature::parse("missing", "DE AD").expect("pattern").resolve(&image),
++            Err(SignatureError::Missing { name }) if name == "missing"
++        ));
++        assert!(matches!(
++            Signature::parse("ambiguous", "AA")
++                .expect("pattern")
++                .resolve(&image),
++            Err(SignatureError::Ambiguous { count: 3, .. })
++        ));
++        let error = Signature::parse("bad", "not a pattern").expect_err("malformed");
++        assert!(matches!(error, SignatureError::InvalidPattern { name, .. } if name == "bad"));
++    }
++
++    #[test]
++    fn relative_rules_validate_instruction_bounds_and_targets() {
++        let file = fixture(true);
++        let image = parse(&file, ImageLayout::File);
++        let base = Address::new(0x0000_0001_4000_0000);
++        let bad_bounds = Signature::parse("bad-bounds", "48 8B 05 20 00 00 00")
++            .expect("pattern")
++            .with_resolve(Resolve::RipRelative32 {
++                operand_offset: 3,
++                instruction_length: 6,
++            });
++        assert!(matches!(
++            bad_bounds.resolve_at_base(&image, base),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++
++        let negative = Signature::parse("underflow", "48 8B 05 00 E0 FF FF")
++            .expect("pattern")
++            .with_resolve(Resolve::RipRelative32 {
++                operand_offset: 3,
++                instruction_length: 7,
++            });
++        assert!(matches!(
++            negative.resolve_at_base(&image, base),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++
++        let match_minus = Signature::parse("underflow-entry", "48 8B 05 F0 FF FF FF")
++            .expect("pattern")
++            .with_resolve(Resolve::MatchMinus { distance: 0x2000 });
++        assert!(matches!(
++            match_minus.resolve_at_base(&image, base),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++
++        let overflowing = Signature::parse("overflow", "E8 10 00 00 00")
++            .expect("pattern")
++            .with_sections(SectionFilter::Executable)
++            .with_resolve(Resolve::Rel32 {
++                operand_offset: 1,
++                next_instruction_offset: 5,
++            });
++        assert!(matches!(
++            overflowing.resolve_at_base(&image, Address::new(u64::MAX - 0x200)),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++    }
++
++    #[test]
++    fn null_and_out_of_image_address_operands_fail() {
++        let mut file = fixture(false);
++        put32(&mut file, 0x820, 0);
++        let image = parse(&file, ImageLayout::File);
++        let signature = Signature::parse("null", "00 00 00 00")
++            .expect("pattern")
++            .with_sections(SectionFilter::Data)
++            .with_resolve(Resolve::AddressOperand32 { operand_offset: 0 });
++        assert!(matches!(
++            signature.resolve(&image),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++
++        let mut file = fixture(false);
++        put32(&mut file, 0x820, 0x5000_0000);
++        let image = parse(&file, ImageLayout::File);
++        let signature = Signature::parse("outside", "00 00 00 50")
++            .expect("pattern")
++            .with_sections(SectionFilter::Data)
++            .with_resolve(Resolve::AddressOperand32 { operand_offset: 0 });
++        assert!(matches!(
++            signature.resolve(&image),
++            Err(SignatureError::InvalidResolution { .. })
++        ));
++    }
++
++    #[test]
++    fn truncated_sections_report_signature_read_errors() {
++        let file = fixture(true);
++        let truncated = &file[..0x700];
++        let image = parse(truncated, ImageLayout::File);
++        let pattern = Pattern::exact(&[0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10]);
++        assert!(matches!(
++            scan_image(&image, &pattern, SectionFilter::Executable),
++            Err(SignatureError::SectionRead { section: 0, .. })
++        ));
++    }
++
++    #[test]
++    fn exposes_signature_metadata() {
++        let signature = Signature::parse("metadata", "AA ??")
++            .expect("pattern")
++            .with_expected_rva(0x1234)
++            .with_sections(SectionFilter::Executable)
++            .with_resolve(Resolve::MatchMinus { distance: 2 });
++        assert_eq!(signature.name(), "metadata");
++        assert_eq!(signature.expected_rva(), Some(0x1234));
++        assert_eq!(signature.sections(), SectionFilter::Executable);
++        assert_eq!(
++            signature.resolve_rule(),
++            Resolve::MatchMinus { distance: 2 }
++        );
++        assert_eq!(signature.pattern().len(), 2);
++        assert!(SectionFilter::Any.allows(true) && SectionFilter::Any.allows(false));
++        assert!(SectionFilter::Executable.allows(true));
++        assert!(SectionFilter::Data.allows(false));
++    }
++
++    #[test]
++    fn fail_closed_validation_rejects_null_and_out_of_pattern_operands() {
++        let mut file = fixture(false);
++        put32(&mut file, 0x98 + 0xE0 + 12, 0); // `.text` starts at RVA 0.
++        let image = parse(&file, ImageLayout::File);
++        let null_target = Signature::parse("null-match", "4D 5A")
++            .expect("MZ pattern")
++            .with_sections(SectionFilter::Executable);
++        assert!(matches!(
++            null_target.resolve_at_base(&image, Address::NULL),
++            Err(SignatureError::InvalidResolution { reason, .. })
++                if reason.contains("null address")
++        ));
++
++        let file = fixture(false);
++        let image = parse(&file, ImageLayout::File);
++        let operand_overhang = Signature::parse("operand-overhang", "E8 10 00 00 00")
++            .expect("call pattern")
++            .with_resolve(Resolve::AddressOperand32 { operand_offset: 2 });
++        assert!(matches!(
++            operand_overhang.resolve(&image),
++            Err(SignatureError::InvalidResolution { reason, .. })
++                if reason.contains("beyond the matched pattern")
++        ));
++
++        let instruction_overhang = Signature::parse("instruction-overhang", "48 8B 05 20 00 00 00")
++            .expect("rip pattern")
++            .with_resolve(Resolve::RipRelative32 {
++                operand_offset: 3,
++                instruction_length: 8,
++            });
++        let file = fixture(true);
++        let image = parse(&file, ImageLayout::File);
++        assert!(matches!(
++            instruction_overhang.resolve(&image),
++            Err(SignatureError::InvalidResolution { reason, .. })
++                if reason.contains("beyond the matched pattern")
++        ));
++    }
++
++    #[test]
++    fn resolution_failure_types_are_distinguishable() {
++        let file = fixture(false);
++        let image = parse(&file, ImageLayout::File);
++        let missing = Signature::parse("one", "DE AD")
++            .expect("pattern")
++            .resolve(&image)
++            .expect_err("missing");
++        let ambiguous = Signature::parse("two", "90")
++            .expect("pattern")
++            .resolve(&image)
++            .expect_err("ambiguous");
++        assert_ne!(missing.to_string(), ambiguous.to_string());
++    }
++}
+diff --git a/crates/memdiver-integration-tests/tests/signature.rs b/crates/memdiver-integration-tests/tests/signature.rs
+new file mode 100644
+index 0000000..932d0d0
+--- /dev/null
++++ b/crates/memdiver-integration-tests/tests/signature.rs
+@@ -0,0 +1,82 @@
++//! End-to-end tests for signature scanning and resolution.
++#![allow(missing_docs, unreachable_pub)]
++
++mod common;
++
++#[cfg(windows)]
++use common::{Fixture, MODULE_SIGNATURE, module_signature_text};
++use memdiver::{Pattern, Resolve, SectionFilter, Signature, SignatureError};
++#[cfg(windows)]
++use memdiver::{SignatureMatch, scan_image};
++
++#[test]
++fn public_signature_builders_and_scans_work_without_a_process() {
++    let mut data = [0_u8; 8];
++    data[1..4].copy_from_slice(&[0xAA, 0xBB, 0xCC]);
++    let signature = Signature::parse("unique", "AA BB CC")
++        .expect("signature")
++        .with_sections(SectionFilter::Data)
++        .with_resolve(Resolve::Match)
++        .with_expected_rva(0x1234);
++    assert_eq!(signature.name(), "unique");
++    assert_eq!(signature.expected_rva(), Some(0x1234));
++    assert_eq!(signature.sections(), SectionFilter::Data);
++    assert_eq!(signature.resolve_rule(), Resolve::Match);
++    assert_eq!(signature.pattern().len(), 3);
++    assert!(matches!(
++        Signature::parse("bad", "GG").expect_err("invalid pattern"),
++        SignatureError::InvalidPattern { name, .. } if name == "bad"
++    ));
++
++    let built = Signature::new("built", Pattern::exact(&[0xAA, 0xBB, 0xCC]));
++    assert_eq!(built.name(), "built");
++}
++
++#[cfg(windows)]
++#[test]
++fn live_module_resolution_matches_offline_file_evidence() {
++    let fixture = Fixture::spawn();
++    let module = fixture
++        .process
++        .module(&fixture.name())
++        .expect("module lookup")
++        .expect("fixture module");
++    let file = std::fs::read(module.path()).expect("read fixture image");
++    let image = memdiver::image::PeImage::parse(&file).expect("parse fixture PE");
++    let pattern = Pattern::exact(&MODULE_SIGNATURE);
++    let matches = scan_image(&image, &pattern, SectionFilter::Any).expect("offline scan");
++    let expected = match matches.as_slice() {
++        [
++            SignatureMatch {
++                rva, file_offset, ..
++            },
++        ] => {
++            assert_ne!(*file_offset, 0);
++            *rva
++        }
++        other => panic!("fixture signature must be unique in its image: {other:?}"),
++    };
++
++    let signature = Signature::parse("fixture", &module_signature_text())
++        .expect("signature")
++        .with_expected_rva(expected);
++    let resolved = fixture
++        .process
++        .resolve_signature_in_module_of(&module, &signature)
++        .expect("live resolution");
++    assert_eq!(resolved.matched.rva, expected);
++    assert_eq!(
++        resolved.address,
++        module
++            .base()
++            .checked_add(u64::from(expected))
++            .expect("address")
++    );
++    assert_eq!(resolved.resolved_rva, Some(expected));
++
++    let named = fixture
++        .process
++        .resolve_signature_in_module(&fixture.name(), &signature)
++        .expect("named live resolution");
++    assert_eq!(named, resolved);
++}
+diff --git a/crates/memdiver/src/lib.rs b/crates/memdiver/src/lib.rs
+index e6b1cf3..4e14ca2 100644
+--- a/crates/memdiver/src/lib.rs
++++ b/crates/memdiver/src/lib.rs
+@@ -39,6 +39,7 @@
+ //! | Query region protection | yes | yes |
+ //! | Change region protection | no | yes |
+ //! | Pattern scanning (borrowed slices, modules, or all readable memory) | yes | yes |
++//! | PE signature scanning and checked address resolution | yes | yes |
+ //! | Typed value scanning | yes | yes |
+ //! | Batch reads and writes | yes | yes |
+ //! | Pointer width and pointer chains | yes | yes |
+@@ -83,5 +84,6 @@ pub use memdiver_image as image;
+ pub use memdiver_core::{
+     Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,
+     PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap,
+-    Result, ScanOptions, enable_debug_privilege,
++    Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter, Signature, SignatureError,
++    SignatureMatch, enable_debug_privilege, scan_image,
+ };
+diff --git a/reports/md-p3-signature/parity.md b/reports/md-p3-signature/parity.md
+new file mode 100644
+index 0000000..55abcf3
+--- /dev/null
++++ b/reports/md-p3-signature/parity.md
+@@ -0,0 +1,23 @@
++# P3 signature resolution parity map
++
++Sources: SenLoom `senloom-game/src/resolve.rs` and the signature types in `profile.rs`; Grimoire `grimoire-pattern/src/lib.rs`, `grimoire-core/src/anchors.rs` evidence header and `grimoire-core/src/testing.rs`; memdiver P1 `Pattern` and P2 `PeImage`.
++
++| Source item | memdiver destination / disposition |
++|---|---|
++| SenLoom `SectionFilter::{Any,Executable,Data}` | Same public enum and `allows` behavior |
++| SenLoom `ResolveSpec` six rules | `Resolve::{Match,MatchMinus,Rel32,AbsolutePointer,AddressOperand32,RipRelative32}` with the same operand semantics |
++| SenLoom `scan_image` over captured sections | `scan_image(&PeImage,&Pattern,SectionFilter)` over exact file/loaded section bytes; no cross-section matches |
++| SenLoom resolved section/index/offset evidence | `SignatureMatch` and `ResolvedSignature` retain section, offset, match RVA/file offset and final address |
++| SenLoom checked relative, pointer and match-minus arithmetic | Checked u32 RVA/u64 address arithmetic plus instruction-length validation and 32-bit bounds. Relative targets are evaluated in PE RVA space; a hypothetical signed target outside `0..=u32::MAX` fails closed instead of retaining SenLoom's VA-space result. All operand/instruction offsets must fit inside the matched pattern. |
++| SenLoom malformed/missing/ambiguous resolution failures | `SignatureError` variants with signature names and exact ambiguity count |
++| SenLoom profile keys, required flags, signature kinds and game tables | Stay in SenLoom; the library resolves one generic `Signature` at a time |
++| Grimoire anchor name + pattern + expected RVA | `Signature::{name,pattern,expected_rva}` |
++| Grimoire unique AND expected-RVA policy | Always enforced when `expected_rva` is present; expected RVA is evidence, never a fallback |
++| Grimoire missing/ambiguous/unexpected-RVA errors | Named `SignatureError` variants |
++| Grimoire file offset and RVA match evidence | `SignatureMatch::{rva,file_offset,section,offset}` |
++| Grimoire synthetic PE test support | Generic PE32/PE32+ signature fixtures are built inline in core tests rather than through Grimoire's game-specific `testing` builder; no WoW banner/resource/version data is ported. Shared test-support builders may be consolidated with P4's `testing` feature. |
++| Grimoire `raw_bytes` skipping unavailable sections | Intentionally stricter: `scan_image` reports `SectionRead` for a complete unavailable section instead of silently omitting possible matches |
++| Grimoire `AnchorKey`, `Anchor`, `CodePatch`, anchor tables | Stay in Grimoire |
++| Live-process requirement | `Process::resolve_signature_in_module[_of]` copies a loaded PE module and resolves against its live base |
++
++Tests: SenLoom Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32, signed displacement and underflow cases; section filters, missing, ambiguous and malformed cases; Grimoire exact unique/RVA evidence policy and no cross-section matching. Add file-vs-loaded parity, PE32+ pointers, invalid instruction/operand bounds, null/overflow cases, and a real Windows fixture test comparing offline file evidence with live process resolution. Real stock-client anchors remain consumer data and require owner-supplied live validation.
+diff --git a/reports/md-p3-signature/verification.txt b/reports/md-p3-signature/verification.txt
+new file mode 100644
+index 0000000..550ce71
+--- /dev/null
++++ b/reports/md-p3-signature/verification.txt
+@@ -0,0 +1,1239 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
++cargo test --workspace --all-targets --all-features
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s
++     Running unittests src/lib.rs (target/debug/build/memdiver/f1cd33c09202776f/out/memdiver-f1cd33c09202776f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/debug/build/memdiver/ff4de29699e99f6f/out/inspect-ff4de29699e99f6f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/debug/build/memdiver/cb61e541ad3cf316/out/read_self-cb61e541ad3cf316)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-core/9e9c5a683f9292da/out/memdiver_core-9e9c5a683f9292da)
++
++running 85 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test module::tests::containment_is_half_open ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-image/b10b633165dd3e1e/out/memdiver_image-b10b633165dd3e1e)
++
++running 20 tests
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/debug/build/memdiver-integration-tests/8ac8336910150cac/out/memdiver_fixture-8ac8336910150cac)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/debug/build/memdiver-integration-tests/49af8ba92e0482b5/out/lifecycle-49af8ba92e0482b5)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/navigation.rs (target/debug/build/memdiver-integration-tests/fe54a586c24e3364/out/navigation-fe54a586c24e3364)
++
++running 8 tests
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test c_string_prefix_at_a_mapping_boundary ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_utf16_strings ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_bounded_c_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/debug/build/memdiver-integration-tests/85971e4096f3711a/out/process_selection-85971e4096f3711a)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/debug/build/memdiver-integration-tests/8ab65e6b75ee36a8/out/queries-8ab65e6b75ee36a8)
++
++running 6 tests
++test empty_protection_ranges_are_rejected ... ok
++test changing_protection_is_unsupported_on_linux ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/debug/build/memdiver-integration-tests/c8471c30c399ec2c/out/read_write-c8471c30c399ec2c)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reads_entire_buffer_two_ways ... ok
++test writes_are_visible_to_the_target_process ... ok
++test read_only_batch_writes_are_rejected ... ok
++test works_concurrently_from_multiple_threads ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/debug/build/memdiver-integration-tests/053d93a5050b66ef/out/scanning-053d93a5050b66ef)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test module_at_reports_module_bounds ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test alignment_and_result_limit_are_applied ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running tests/signature.rs (target/debug/build/memdiver-integration-tests/65b8aa6cf2c5140d/out/signature-65b8aa6cf2c5140d)
++
++running 1 test
++test public_signature_builders_and_scans_work_without_a_process ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/system.rs (target/debug/build/memdiver-integration-tests/348e3e4b436f7513/out/system-348e3e4b436f7513)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/debug/build/memdiver-integration-tests/c89c36d6f14be8dd/out/write_code-c89c36d6f14be8dd)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-sys/eeea3a9973cbaa6c/out/memdiver_sys-eeea3a9973cbaa6c)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.15s; merged doctests compilation took 0.14s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 49) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 620) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++all doctests ran in 0.15s; merged doctests compilation took 0.13s
++   Doc-tests memdiver_image
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
++   Generated /home/user/repos/memdiver/target/doc/memdiver/index.html and 4 other files
++cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
++cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s
++cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.21s
++cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.16s
++WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/3eeb37020ed3042b/out/memdiver-3eeb37020ed3042b.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/b3da26580551eb5e/out/inspect-b3da26580551eb5e.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/1c0cf805af8fd928/out/read_self-1c0cf805af8fd928.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-core/a9dfbd2bbb918475/out/memdiver_core-a9dfbd2bbb918475.exe)
++
++running 86 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test module::tests::containment_is_half_open ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 86 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-image/deb55752202d9988/out/memdiver_image-deb55752202d9988.exe)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/563332b98dec780a/out/memdiver_fixture-563332b98dec780a.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/312897713c528374/out/lifecycle-312897713c528374.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test opening_an_exited_process_is_rejected ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/navigation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/265b966b2c42dbc2/out/navigation-265b966b2c42dbc2.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/process_selection.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/025377a4426e89d6/out/process_selection-025377a4426e89d6.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test read_only_open_still_exposes_identity ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/queries.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/9e11be8da12b7a86/out/queries-9e11be8da12b7a86.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/read_write.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/57f5736234d53ac0/out/read_write-57f5736234d53ac0.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reads_entire_buffer_two_ways ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test works_concurrently_from_multiple_threads ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running tests/scanning.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/788d7499dfb6fc5b/out/scanning-788d7499dfb6fc5b.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
++
++     Running tests/signature.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/3ef644b4713dbb91/out/signature-3ef644b4713dbb91.exe)
++
++running 2 tests
++test public_signature_builders_and_scans_work_without_a_process ... ok
++test live_module_resolution_matches_offline_file_evidence ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running tests/system.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/20c2889138466e43/out/system-20c2889138466e43.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
++
++     Running tests/write_code.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/f1865139f497740c/out/write_code-f1865139f497740c.exe)
++
++running 8 tests
++test read_only_handles_reject_non_empty_code_writes ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-sys/d694f6ae2f506c8a/out/memdiver_sys-d694f6ae2f506c8a.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver/3cdb06e8c51c1f0d/out/memdiver-3cdb06e8c51c1f0d.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/i686-pc-windows-gnu/debug/build/memdiver/dc1c54de8dec3bbf/out/inspect-dc1c54de8dec3bbf.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/i686-pc-windows-gnu/debug/build/memdiver/d3a11cca2f2537e6/out/read_self-d3a11cca2f2537e6.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-core/e929a1cc17278317/out/memdiver_core-e929a1cc17278317.exe)
++
++running 86 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 86 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-image/4322a7d7a59597db/out/memdiver_image-4322a7d7a59597db.exe)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/bdf736a3e693f9a2/out/memdiver_fixture-bdf736a3e693f9a2.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/8e69590265b12151/out/lifecycle-8e69590265b12151.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test opening_an_exited_process_is_rejected ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/navigation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/06f2f704f271c034/out/navigation-06f2f704f271c034.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_overflow_is_reported ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test reads_bounded_c_strings ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/process_selection.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/3e02dd462733870f/out/process_selection-3e02dd462733870f.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/queries.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/89fd726dfbdf4df0/out/queries-89fd726dfbdf4df0.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/read_write.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/73ef61074107e0c2/out/read_write-73ef61074107e0c2.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reads_entire_buffer_two_ways ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test typed_values_round_trip_through_the_target ... ok
++test works_concurrently_from_multiple_threads ... ok
++test writes_are_visible_to_the_target_process ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running tests/scanning.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/9505c2c9a59f4bd3/out/scanning-9505c2c9a59f4bd3.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test module_at_reports_module_bounds ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
++
++     Running tests/signature.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/e32fbeb037e570f1/out/signature-e32fbeb037e570f1.exe)
++
++running 2 tests
++test public_signature_builders_and_scans_work_without_a_process ... ok
++test live_module_resolution_matches_offline_file_evidence ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running tests/system.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/a31a3051b9ad3f84/out/system-a31a3051b9ad3f84.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
++
++     Running tests/write_code.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/ee4ea781cd841e7b/out/write_code-ee4ea781cd841e7b.exe)
++
++running 8 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-sys/d524147099819150/out/memdiver_sys-d524147099819150.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `release` profile [optimized] target(s) in 1.16s
++     Running unittests src/lib.rs (target/release/build/memdiver/a82cb8456460b880/out/memdiver-a82cb8456460b880)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/release/build/memdiver/8d22888ec549d147/out/inspect-8d22888ec549d147)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/release/build/memdiver/36ed8dd62fe6554f/out/read_self-36ed8dd62fe6554f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-core/9253dfdd91af6e21/out/memdiver_core-9253dfdd91af6e21)
++
++running 85 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::validates_address_ranges ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++
++test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-image/2173119b676b9280/out/memdiver_image-2173119b676b9280)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/release/build/memdiver-integration-tests/75ce1de88ee7febb/out/memdiver_fixture-75ce1de88ee7febb)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/release/build/memdiver-integration-tests/e2687d35aa381f71/out/lifecycle-e2687d35aa381f71)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/navigation.rs (target/release/build/memdiver-integration-tests/1d640f910e32bf64/out/navigation-1d640f910e32bf64)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test reads_bounded_utf16_strings ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test reads_bounded_c_strings ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test pointer_chain_overflow_is_reported ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/release/build/memdiver-integration-tests/bf9b9a72ceedc32b/out/process_selection-bf9b9a72ceedc32b)
++
++running 6 tests
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/queries.rs (target/release/build/memdiver-integration-tests/c6a9454fb5893b4b/out/queries-c6a9454fb5893b4b)
++
++running 6 tests
++test empty_protection_ranges_are_rejected ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test changing_protection_is_unsupported_on_linux ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test snapshot_maps_match_the_vectors ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/release/build/memdiver-integration-tests/c0aae2f5486e1707/out/read_write-c0aae2f5486e1707)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reads_entire_buffer_two_ways ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test read_only_batch_writes_are_rejected ... ok
++test writes_are_visible_to_the_target_process ... ok
++test typed_values_round_trip_through_the_target ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test works_concurrently_from_multiple_threads ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/release/build/memdiver-integration-tests/7aaecb6f1d290470/out/scanning-7aaecb6f1d290470)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test alignment_and_result_limit_are_applied ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/signature.rs (target/release/build/memdiver-integration-tests/01b58b1316d3bda4/out/signature-01b58b1316d3bda4)
++
++running 1 test
++test public_signature_builders_and_scans_work_without_a_process ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/system.rs (target/release/build/memdiver-integration-tests/cb2bd9df006ad712/out/system-cb2bd9df006ad712)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/release/build/memdiver-integration-tests/84912cfe8a5fbce3/out/write_code-84912cfe8a5fbce3)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test writes_code_to_the_fixture_heap ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test zero_length_code_writes_are_no_ops ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-sys/38776e6b0e985323/out/memdiver_sys-38776e6b0e985323)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++
++Verification limits: Windows live resolution was exercised under Wine on x86_64 and i686, not native Windows. Stock SenLoom/Grimoire anchor tables remain consumer data and were not resolved against owner-supplied game/client binaries.
+### END DIFF
