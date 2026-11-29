@@ -67,6 +67,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+mod allocation;
 mod batch;
 mod error;
 mod exports;
@@ -85,8 +86,12 @@ mod strings;
 pub mod testing;
 mod value;
 mod wait;
+mod wine;
 
 pub use address::Address;
+pub use allocation::{
+    Allocation, MAX_NEAR_DISTANCE, allocate_local, allocate_local_near, protect_local,
+};
 pub use error::{Error, Result};
 pub use exports::Export;
 pub use memory::{Memory, MemoryExt};
@@ -100,6 +105,11 @@ pub use region::{Region, RegionMap};
 pub use signature::{
     Resolve, ResolvedSignature, SectionFilter, Signature, SignatureError, SignatureMatch,
     scan_image,
+};
+
+pub use wine::{
+    ProcessView, WineImage, base_name, classify as classify_wine_process,
+    discover as discover_wine_processes, looks_like_wine, mapped_image, matches_image,
 };
 
 pub use memdiver_sys::Error as OsError;

@@ -498,6 +498,32 @@ pub enum Error {
         name: String,
     },
 
+    /// Allocating memory in a process failed.
+    #[error("failed to allocate {size} bytes in process {pid}: {source}")]
+    Allocate {
+        /// PID of the target process.
+        pid: u32,
+        /// Requested allocation size in bytes.
+        size: usize,
+        /// Underlying operating-system error.
+        #[source]
+        source: OsError,
+    },
+
+    /// Releasing a memory allocation failed.
+    #[error("failed to release the {size}-byte allocation at {address} in process {pid}: {source}")]
+    Free {
+        /// PID of the target process.
+        pid: u32,
+        /// Base address of the allocation.
+        address: Address,
+        /// Size of the allocation in bytes.
+        size: usize,
+        /// Underlying operating-system error.
+        #[source]
+        source: OsError,
+    },
+
     /// Querying process metadata failed.
     #[error("failed to query {what} for process {pid}: {source}")]
     Query {

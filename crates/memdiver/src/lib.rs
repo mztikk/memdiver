@@ -87,8 +87,11 @@ pub use memdiver_local as local;
 pub use memdiver_core::testing;
 
 pub use memdiver_core::{
-    Address, CycleCheck, Error, Export, FindError, Memory, MemoryExt, Module, ModuleMap, OsError,
-    OsErrorKind, Pattern, PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region,
-    RegionKind, RegionMap, Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter,
-    Signature, SignatureError, SignatureMatch, enable_debug_privilege, scan_image,
+    Address, Allocation, CycleCheck, Error, Export, FindError, MAX_NEAR_DISTANCE, Memory,
+    MemoryExt, Module, ModuleMap, OsError, OsErrorKind, Pattern, PointerWidth, Process,
+    ProcessAccess, ProcessInfo, ProcessView, Protection, Region, RegionKind, RegionMap, Resolve,
+    ResolvedSignature, Result, ScanOptions, SectionFilter, Signature, SignatureError,
+    SignatureMatch, WineImage, allocate_local, allocate_local_near, base_name,
+    classify_wine_process, discover_wine_processes, enable_debug_privilege, looks_like_wine,
+    mapped_image, matches_image, protect_local, scan_image,
 };

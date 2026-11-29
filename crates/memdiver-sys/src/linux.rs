@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     CodeWriteError, CodeWriteFailure, Error, ErrorKind, PointerWidth, Protection, RawModule,
-    RawProcessInfo, RawRegion, RegionKind, io_message,
+    RawProcessInfo, RawRegion, io_message,
 };
 
 const COMM: &CStr = c"comm";
@@ -321,7 +321,7 @@ impl ProcessHandle {
 
     /// Enumerates committed regions without resolving file paths.
     ///
-    /// File-backed mappings still report [`RegionKind::Mapped`], but `path` is
+    /// File-backed mappings still report [`RegionKind::Mapped`](crate::RegionKind::Mapped), but `path` is
     /// `None`; scans do not need it and avoiding the allocation saves work on
     /// every chunk scan. Use [`ProcessHandle::regions`] when paths matter.
     ///
@@ -443,6 +443,41 @@ impl ProcessHandle {
             ErrorKind::Unsupported,
             None,
             "changing another process's page protection is not supported on Linux",
+        ))
+    }
+
+    /// Allocates memory in the target process.
+    ///
+    /// Linux provides no way to allocate memory in another process without
+    /// attaching to it. This method always returns [`ErrorKind::Unsupported`];
+    /// [`allocate_local_at`] allocates in the current process.
+    ///
+    /// # Errors
+    ///
+    /// Always returns [`ErrorKind::Unsupported`] on Linux.
+    pub fn allocate(
+        &self,
+        _hint: Option<u64>,
+        _size: usize,
+        _protection: Protection,
+    ) -> Result<Option<u64>, Error> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            None,
+            "allocating memory in another process is not supported on Linux",
+        ))
+    }
+
+    /// Releases an allocation made by [`ProcessHandle::allocate`].
+    ///
+    /// # Errors
+    ///
+    /// Always returns [`ErrorKind::Unsupported`] on Linux.
+    pub fn free(&self, _base: u64, _size: usize) -> Result<(), Error> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            None,
+            "freeing memory in another process is not supported on Linux",
         ))
     }
 
@@ -778,6 +813,219 @@ fn poll_timeout_millis(remaining: Duration) -> libc::c_int {
     millis.min(libc::c_int::MAX as u128) as libc::c_int
 }
 
+/// The size of one memory page in bytes.
+#[must_use]
+pub fn page_size() -> u64 {
+    // SAFETY: `sysconf` has no preconditions and reports the page size.
+    let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    u64::try_from(value).unwrap_or(0x1000).max(0x1000)
+}
+
+/// The granularity that allocation hints are aligned to. Linux allocations
+/// are page-granular.
+#[must_use]
+pub fn allocation_granularity() -> u64 {
+    page_size()
+}
+
+/// The lowest and first-invalid user-space addresses of this process.
+#[must_use]
+pub fn application_range() -> (u64, u64) {
+    (0x1_0000, usize::MAX as u64)
+}
+
+/// Maps [`Protection`] onto `mmap`/`mprotect` flags.
+fn mmap_protection(protection: Protection) -> Result<libc::c_int, Error> {
+    if protection.is_guarded() {
+        return Err(Error::new(
+            ErrorKind::InvalidProtection,
+            None,
+            "guard pages cannot be expressed with mmap/mprotect",
+        ));
+    }
+    let mut prot = 0;
+    if protection.is_readable() {
+        prot |= libc::PROT_READ;
+    }
+    if protection.is_writable() {
+        prot |= libc::PROT_WRITE;
+    }
+    if protection.is_executable() {
+        prot |= libc::PROT_EXEC;
+    }
+    Ok(prot)
+}
+
+/// Allocates anonymous memory in the current process, optionally at one exact
+/// hinted address.
+///
+/// With `hint` the mapping is placed exactly at the hinted address or not at
+/// all (`MAP_FIXED_NOREPLACE`): a range that is already taken, a hint this
+/// kernel cannot honor exactly, or an unaligned hint returns `Ok(None)`
+/// instead of silently moving the allocation. Without a hint the kernel
+/// picks an address.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidProtection`] when the protection cannot be
+/// expressed and the classified operating-system error otherwise.
+pub fn allocate_local_at(
+    hint: Option<u64>,
+    size: usize,
+    protection: Protection,
+) -> Result<Option<u64>, Error> {
+    let prot = mmap_protection(protection)?;
+    let mut flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+    let page = page_size();
+    let address = match hint {
+        Some(hint) => {
+            // A hint the kernel cannot place exactly is refused, never moved.
+            if hint % page != 0 {
+                return Ok(None);
+            }
+            flags |= libc::MAP_FIXED_NOREPLACE;
+            usize::try_from(hint).map_err(|_| {
+                Error::new(
+                    ErrorKind::InvalidAddress,
+                    None,
+                    "the hinted address does not fit this process",
+                )
+            })? as *mut libc::c_void
+        }
+        None => std::ptr::null_mut(),
+    };
+    // SAFETY: `MAP_ANONYMOUS` needs no file descriptor. A hinted
+    // `MAP_FIXED_NOREPLACE` claim fails instead of replacing existing
+    // mappings, and the returned mapping belongs to this process and is
+    // released exactly once through `free_local`.
+    let base = unsafe { libc::mmap(address, size, prot, flags, -1, 0) };
+    if base == libc::MAP_FAILED {
+        let error = io::Error::last_os_error();
+        if hint.is_some() && error.raw_os_error() == Some(libc::EEXIST) {
+            return Ok(None);
+        }
+        return Err(io_error(error));
+    }
+    let base = base as usize as u64;
+    if let Some(hint) = hint {
+        if base != hint {
+            // Kernels that ignore `MAP_FIXED_NOREPLACE` place the mapping
+            // elsewhere; that is not the exact claim the caller asked for.
+            // Release it and report the hint as unavailable.
+            // SAFETY: this mapping was just returned by the `mmap` above and
+            // is released exactly once here.
+            unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
+            return Ok(None);
+        }
+    }
+    Ok(Some(base))
+}
+
+/// Releases memory allocated by [`allocate_local_at`].
+///
+/// Only release a range that came from [`allocate_local_at`]: unmapping any
+/// other range (the stack, the heap, an image) unmaps memory the process is
+/// still using.
+///
+/// # Errors
+///
+/// Returns the classified operating-system error when the range cannot be
+/// unmapped.
+pub fn free_local(base: u64, size: usize) -> Result<(), Error> {
+    let address = usize::try_from(base).map_err(|_| {
+        Error::new(
+            ErrorKind::InvalidAddress,
+            None,
+            "the allocation address does not fit this process",
+        )
+    })? as *mut libc::c_void;
+    // SAFETY: the anonymous mapping was returned by `allocate_local_at` and is
+    // released exactly once; munmap touches no memory outside `[base, base+size)`.
+    let result = unsafe { libc::munmap(address, size) };
+    if result != 0 {
+        return Err(io_error(io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+/// Changes the protection of a range in the current process and returns the
+/// previous protection of its first page.
+///
+/// The start is rounded down to a page boundary and the length extended to
+/// cover the last page, matching `VirtualProtect` rounding. The previous
+/// protection is read from `/proc/self/maps` first and never guessed; a
+/// lookup failure leaves the range unchanged.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidProtection`] when the protection cannot be
+/// expressed and the classified operating-system error otherwise.
+pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<Protection, Error> {
+    let prot = mmap_protection(protection)?;
+    let address = usize::try_from(base).map_err(|_| {
+        Error::new(
+            ErrorKind::InvalidAddress,
+            None,
+            "the address does not fit this process",
+        )
+    })?;
+    let page = page_size() as usize;
+    let aligned = address & !(page - 1);
+    let extended = size.saturating_add(address - aligned);
+    // The previous protection is read before the change and never guessed: a
+    // lookup failure aborts instead of reporting a fabricated default.
+    let previous = local_region_protection(aligned as u64)?;
+    // SAFETY: the range lies in this process's address space and mprotect only
+    // changes protection flags for whole pages.
+    let result = unsafe { libc::mprotect(aligned as *mut libc::c_void, extended, prot) };
+    if result != 0 {
+        return Err(io_error(io::Error::last_os_error()));
+    }
+    Ok(previous)
+}
+
+/// The committed regions of the current process, from `/proc/self/maps`.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::Other`] when `/proc/self/maps` cannot be read.
+pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
+    let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
+    let mut regions = Vec::new();
+    for line in maps.split(|byte| *byte == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(entry) = parse_maps_line(line, false) else {
+            continue;
+        };
+        regions.push(entry.region);
+    }
+    Ok(regions)
+}
+
+/// The protection of the committed region containing `address` in the current
+/// process, from `/proc/self/maps`.
+fn local_region_protection(address: u64) -> Result<Protection, Error> {
+    let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
+    for line in maps.split(|byte| *byte == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(entry) = parse_maps_line(line, false) else {
+            continue;
+        };
+        if address >= entry.region.base && address - entry.region.base < entry.region.size {
+            return Ok(entry.region.protection);
+        }
+    }
+    Err(Error::new(
+        ErrorKind::InvalidAddress,
+        None,
+        "the address is not in a committed region of this process",
+    ))
+}
+
 /// Classifies an error from a `/proc/<pid>/mem` transfer.
 ///
 /// The kernel reports an unmapped address as `EIO`, which is the most common
@@ -842,6 +1090,15 @@ fn read_stat(dir: &File, pid: u32) -> Result<Stat, Error> {
         }
     }
     parse_stat(&buffer[..length], pid)
+}
+
+/// Parses the start time (field 22) out of `/proc/<pid>/stat` bytes.
+///
+/// The shared entry point for consumers that capture process identity
+/// outside a pinned [`ProcessHandle`]. Returns `None` for malformed data.
+#[must_use]
+pub fn parse_start_time(data: &[u8]) -> Option<u64> {
+    parse_stat(data, 0).ok().map(|stat| stat.start_time)
 }
 
 fn parse_stat(data: &[u8], pid: u32) -> Result<Stat, Error> {
@@ -913,55 +1170,16 @@ fn parse_maps(data: &[u8], pid: u32, include_paths: bool) -> Result<Vec<MapsEntr
 }
 
 fn parse_maps_line(line: &[u8], include_paths: bool) -> Result<MapsEntry, String> {
-    let mut position = 0;
-    let range = next_field(line, &mut position).ok_or("missing address range")?;
-    let permissions = next_field(line, &mut position).ok_or("missing permissions")?;
-    let _offset = next_field(line, &mut position).ok_or("missing file offset")?;
-    let device = next_field(line, &mut position).ok_or("missing device")?;
-    let inode = next_field(line, &mut position).ok_or("missing inode")?;
-
-    let (base, end) = parse_range(range)?;
-    let protection = parse_permissions(permissions)?;
-
-    let path_bytes = {
-        // The kernel pads the pathname column with spaces after the inode.
-        // Skip the whole padding run; real paths are absolute and start with
-        // '/', and special mappings start with '['.
-        while position < line.len() && line[position].is_ascii_whitespace() {
-            position += 1;
-        }
-        let bytes = line.get(position..).unwrap_or_default();
-        // The kernel appends this marker for deleted mappings. A real file name
-        // ending in the same text is indistinguishable; accept the ambiguity.
-        bytes.strip_suffix(b" (deleted)").unwrap_or(bytes)
-    };
-    let has_path = !path_bytes.is_empty() && path_bytes.first() != Some(&b'[');
-    let path = if include_paths && has_path {
-        Some(PathBuf::from(OsString::from_vec(path_bytes.to_vec())))
+    let fields = crate::maps::parse_maps_fields(line, include_paths)?;
+    // Paths are only requested by region/module queries; a path-free scan
+    // does not need the file identity either.
+    let file_id = if fields.region.path.is_some() {
+        Some(parse_file_id(fields.device, fields.inode)?)
     } else {
         None
     };
-    let kind = if has_path {
-        RegionKind::Mapped
-    } else {
-        RegionKind::Private
-    };
-    // Paths are only requested by region/module queries; a path-free scan does
-    // not need the file identity either.
-    let file_id = if include_paths && has_path {
-        Some(parse_file_id(device, inode)?)
-    } else {
-        None
-    };
-
     Ok(MapsEntry {
-        region: RawRegion {
-            base,
-            size: end - base,
-            protection,
-            kind,
-            path,
-        },
+        region: fields.region,
         file_id,
     })
 }
@@ -983,60 +1201,6 @@ fn parse_file_id(device: &[u8], inode: &[u8]) -> Result<FileId, String> {
         dev: libc::makedev(major, minor) as u64,
         inode,
     })
-}
-
-fn next_field<'a>(line: &'a [u8], position: &mut usize) -> Option<&'a [u8]> {
-    while *position < line.len() && line[*position] == b' ' {
-        *position += 1;
-    }
-    if *position >= line.len() {
-        return None;
-    }
-    let start = *position;
-    while *position < line.len() && line[*position] != b' ' {
-        *position += 1;
-    }
-    Some(&line[start..*position])
-}
-
-fn parse_range(token: &[u8]) -> Result<(u64, u64), String> {
-    let dash = token
-        .iter()
-        .position(|byte| *byte == b'-')
-        .ok_or("address range lacks '-'")?;
-    let (start, rest) = token.split_at(dash);
-    let end = rest.get(1..).ok_or("address range lacks end")?;
-    let start = parse_hex(start)?;
-    let end = parse_hex(end)?;
-    if end <= start {
-        return Err("address range end is not greater than its start".to_owned());
-    }
-    Ok((start, end))
-}
-
-fn parse_hex(bytes: &[u8]) -> Result<u64, String> {
-    let text = std::str::from_utf8(bytes).map_err(|_| "address is not ASCII")?;
-    u64::from_str_radix(text, 16).map_err(|_| format!("invalid hexadecimal number {text:?}"))
-}
-
-fn parse_permissions(permissions: &[u8]) -> Result<Protection, String> {
-    if permissions.len() != 4 {
-        return Err("permissions must contain four characters".to_owned());
-    }
-    if !matches!(permissions[3], b'p' | b's') {
-        return Err("mapping must be private or shared".to_owned());
-    }
-    Ok(permission(permissions[0], b'r', Protection::READ)?
-        | permission(permissions[1], b'w', Protection::WRITE)?
-        | permission(permissions[2], b'x', Protection::EXECUTE)?)
-}
-
-fn permission(actual: u8, expected: u8, flag: Protection) -> Result<Protection, String> {
-    match actual {
-        byte if byte == expected => Ok(flag),
-        b'-' => Ok(Protection::empty()),
-        other => Err(format!("invalid permission byte {:?}", char::from(other))),
-    }
 }
 
 /// Sorts and merges adjacent or overlapping mapping ranges.
@@ -1161,6 +1325,7 @@ fn target_relative_module_path(path: &Path) -> Result<CString, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RegionKind;
 
     fn stat_line(state: u8, start_time: u64) -> Vec<u8> {
         let mut line = format!("4242 (memdiver fixture) {}", char::from(state));
@@ -1614,6 +1779,25 @@ mod tests {
                 .wait_for_exit_polling(Some(Duration::ZERO))
                 .expect("fallback poll")
         );
+    }
+
+    #[test]
+    fn a_second_hinted_local_claim_is_refused_not_moved() {
+        let size = allocate_local_at(None, 0x1000, Protection::READ | Protection::WRITE)
+            .expect("first allocation")
+            .expect("an address");
+        let hint = size;
+        // The same hinted address is now taken: the claim must fail softly.
+        assert!(matches!(
+            allocate_local_at(Some(hint), 0x1000, Protection::READ | Protection::WRITE),
+            Ok(None)
+        ));
+        // An unaligned hint is refused, never moved.
+        assert!(matches!(
+            allocate_local_at(Some(hint + 1), 0x1000, Protection::READ | Protection::WRITE),
+            Ok(None)
+        ));
+        free_local(hint, 0x1000).expect("free");
     }
 
     #[test]

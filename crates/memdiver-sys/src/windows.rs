@@ -31,10 +31,11 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ,
-    PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS,
-    PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, VirtualProtectEx,
-    VirtualQueryEx,
+    MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_RELEASE, MEM_RESERVE, MEMORY_BASIC_INFORMATION,
+    PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD,
+    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
+    VirtualAlloc, VirtualAllocEx, VirtualFree, VirtualFreeEx, VirtualProtect, VirtualProtectEx,
+    VirtualQuery, VirtualQueryEx,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleFileNameExW, GetModuleInformation, LIST_MODULES_ALL, MODULEINFO,
@@ -1431,6 +1432,300 @@ fn protection_to_page(protection: Protection) -> Option<PAGE_PROTECTION_FLAGS> {
     Some(page)
 }
 
+impl ProcessHandle {
+    /// Allocates memory in the target process, optionally at one exact hinted
+    /// address.
+    ///
+    /// With `hint` the allocation is placed at the hinted
+    /// allocation-granularity-aligned address or not at all: a range that is
+    /// already taken returns `Ok(None)` instead of silently moving the
+    /// allocation. Without a hint the kernel picks an address.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidProtection`] when the protection cannot be
+    /// expressed and the classified operating-system error otherwise.
+    pub fn allocate(
+        &self,
+        hint: Option<u64>,
+        size: usize,
+        protection: Protection,
+    ) -> Result<Option<u64>, Error> {
+        let page = protection_to_page(protection).ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidProtection,
+                None,
+                "the protection cannot be applied to an allocation",
+            )
+        })?;
+        let address = local_hint_pointer(hint)?;
+        // SAFETY: the pinned handle names the target and the kernel validates
+        // the request; the returned mapping is released exactly once through
+        // `free`.
+        let base = unsafe {
+            VirtualAllocEx(
+                self.handle.as_handle(),
+                address,
+                size,
+                MEM_COMMIT | MEM_RESERVE,
+                page,
+            )
+        };
+        if base.is_null() {
+            let code = last_error_code();
+            if hint.is_some() && code == ERROR_INVALID_ADDRESS {
+                return Ok(None);
+            }
+            return Err(win_error(code));
+        }
+        let base = base as usize as u64;
+        if let Some(hint) = hint {
+            if base != hint {
+                // `VirtualAllocEx` rounds unaligned hints down to the
+                // allocation granularity; that is not the exact claim the
+                // caller asked for. Release it and report the hint as
+                // unavailable.
+                // SAFETY: the mapping was just returned above and is
+                // released exactly once here.
+                unsafe {
+                    VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
+                }
+                return Ok(None);
+            }
+        }
+        Ok(Some(base))
+    }
+
+    /// Releases an allocation made by [`ProcessHandle::allocate`].
+    ///
+    /// `size` is the allocation size; `MEM_RELEASE` releases the whole
+    /// reservation regardless, and the parameter keeps the signature uniform
+    /// with Linux.
+    ///
+    /// # Errors
+    ///
+    /// Returns the classified operating-system error when the allocation
+    /// cannot be released.
+    pub fn free(&self, base: u64, _size: usize) -> Result<(), Error> {
+        let address = usize::try_from(base).map_err(|_| {
+            Error::new(
+                ErrorKind::InvalidAddress,
+                None,
+                "the allocation address does not fit this process",
+            )
+        })? as *mut c_void;
+        // SAFETY: `base` came from `allocate` on this pinned handle and is
+        // released exactly once; `MEM_RELEASE` takes a zero size.
+        let ok = unsafe { VirtualFreeEx(self.handle.as_handle(), address, 0, MEM_RELEASE) };
+        if ok == 0 {
+            return Err(win_error(last_error_code()));
+        }
+        Ok(())
+    }
+}
+
+/// Converts an allocation hint to the pointer form the Win32 calls take.
+fn local_hint_pointer(hint: Option<u64>) -> Result<*const c_void, Error> {
+    match hint {
+        Some(hint) => Ok(usize::try_from(hint).map_err(|_| {
+            Error::new(
+                ErrorKind::InvalidAddress,
+                None,
+                "the hinted address does not fit this process",
+            )
+        })? as *const c_void),
+        None => Ok(std::ptr::null()),
+    }
+}
+
+/// The size of one memory page in bytes.
+#[must_use]
+pub fn page_size() -> u64 {
+    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
+    let mut info: SYSTEM_INFO = unsafe { zeroed() };
+    // SAFETY: `info` is a writable exact-size out parameter.
+    unsafe { GetSystemInfo(&raw mut info) };
+    u64::from(info.dwPageSize.max(0x1000))
+}
+
+/// The granularity that allocation hints are aligned to.
+#[must_use]
+pub fn allocation_granularity() -> u64 {
+    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
+    let mut info: SYSTEM_INFO = unsafe { zeroed() };
+    // SAFETY: `info` is a writable exact-size out parameter.
+    unsafe { GetSystemInfo(&raw mut info) };
+    u64::from(info.dwAllocationGranularity.max(0x1000))
+}
+
+/// The lowest and first-invalid user-space addresses of this process.
+#[must_use]
+pub fn application_range() -> (u64, u64) {
+    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
+    let mut info: SYSTEM_INFO = unsafe { zeroed() };
+    // SAFETY: `info` is a writable exact-size out parameter.
+    unsafe { GetSystemInfo(&raw mut info) };
+    (
+        info.lpMinimumApplicationAddress as usize as u64,
+        info.lpMaximumApplicationAddress as usize as u64,
+    )
+}
+
+/// Allocates memory in the current process, optionally at one exact hinted
+/// address. A range that is already taken returns `Ok(None)`.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidProtection`] when the protection cannot be
+/// expressed and the classified operating-system error otherwise.
+pub fn allocate_local_at(
+    hint: Option<u64>,
+    size: usize,
+    protection: Protection,
+) -> Result<Option<u64>, Error> {
+    let page = protection_to_page(protection).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidProtection,
+            None,
+            "the protection cannot be applied to an allocation",
+        )
+    })?;
+    let address = local_hint_pointer(hint)?;
+    // SAFETY: VirtualAlloc validates the requested range; a non-null hint is
+    // an exact placement request and the returned mapping is released exactly
+    // once through `free_local`.
+    let base = unsafe { VirtualAlloc(address, size, MEM_COMMIT | MEM_RESERVE, page) };
+    if base.is_null() {
+        let code = last_error_code();
+        if hint.is_some() && code == ERROR_INVALID_ADDRESS {
+            return Ok(None);
+        }
+        return Err(win_error(code));
+    }
+    let base = base as usize as u64;
+    if let Some(hint) = hint {
+        if base != hint {
+            // `VirtualAlloc` rounds unaligned hints down to the allocation
+            // granularity; that is not the exact claim the caller asked for.
+            // Release it and report the hint as unavailable.
+            // SAFETY: the mapping was just returned above and is released
+            // exactly once here.
+            unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
+            return Ok(None);
+        }
+    }
+    Ok(Some(base))
+}
+
+/// Releases memory allocated by [`allocate_local_at`].
+///
+/// Only release a range that came from [`allocate_local_at`]: releasing any
+/// other range unmaps memory the process is still using.
+///
+/// # Errors
+///
+/// Returns the classified operating-system error when the range cannot be
+/// released.
+pub fn free_local(base: u64, _size: usize) -> Result<(), Error> {
+    let address = usize::try_from(base).map_err(|_| {
+        Error::new(
+            ErrorKind::InvalidAddress,
+            None,
+            "the allocation address does not fit this process",
+        )
+    })? as *mut c_void;
+    // SAFETY: the mapping came from `allocate_local_at` and is released exactly
+    // once; `MEM_RELEASE` takes a zero size.
+    let ok = unsafe { VirtualFree(address, 0, MEM_RELEASE) };
+    if ok == 0 {
+        return Err(win_error(last_error_code()));
+    }
+    Ok(())
+}
+
+/// Changes the protection of a range in the current process and returns the
+/// previous protection of its first page.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidProtection`] when the protection cannot be
+/// expressed and the classified operating-system error otherwise.
+pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<Protection, Error> {
+    let page = protection_to_page(protection).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidProtection,
+            None,
+            "the protection cannot be applied",
+        )
+    })?;
+    let address = usize::try_from(base).map_err(|_| {
+        Error::new(
+            ErrorKind::InvalidAddress,
+            None,
+            "the address does not fit this process",
+        )
+    })?;
+    let mut previous = 0;
+    // SAFETY: the range lies in this process's address space and VirtualProtect
+    // only changes protection flags.
+    let changed =
+        unsafe { VirtualProtect(address as *const c_void, size, page, &raw mut previous) };
+    if changed == 0 {
+        return Err(win_error(last_error_code()));
+    }
+    Ok(page_to_protection(previous))
+}
+
+/// The committed regions of the current process.
+///
+/// # Errors
+///
+/// Returns the classified operating-system error when the address space
+/// cannot be walked.
+pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
+    let mut regions = Vec::new();
+    let mut cursor = 0usize;
+    loop {
+        // SAFETY: an all-zero `MEMORY_BASIC_INFORMATION` is a valid out
+        // parameter for the query below.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+        let written = unsafe {
+            VirtualQuery(
+                cursor as *const c_void,
+                &mut info,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if written < size_of::<MEMORY_BASIC_INFORMATION>() {
+            break;
+        }
+        let base = info.BaseAddress as usize;
+        let size = info.RegionSize;
+        if size == 0 {
+            break;
+        }
+        if info.State == MEM_COMMIT {
+            regions.push(RawRegion {
+                base: base as u64,
+                size: size as u64,
+                protection: page_to_protection(info.Protect),
+                kind: match info.Type {
+                    MEM_IMAGE => RegionKind::Image,
+                    MEM_MAPPED => RegionKind::Mapped,
+                    _ => RegionKind::Private,
+                },
+                path: None,
+            });
+        }
+        let next = match base.checked_add(size) {
+            Some(next) if next > cursor => next,
+            _ => break,
+        };
+        cursor = next;
+    }
+    Ok(regions)
+}
+
 fn last_error_code() -> u32 {
     // SAFETY: GetLastError has no preconditions and reads thread-local state.
     unsafe { GetLastError() }
@@ -1631,6 +1926,36 @@ mod tests {
             Error::from(std::io::Error::from_raw_os_error(ERROR_NOACCESS as i32)).kind(),
             ErrorKind::InvalidAddress
         );
+    }
+
+    #[test]
+    fn a_second_hinted_local_claim_is_refused_not_moved() {
+        let base = allocate_local_at(None, 0x1000, Protection::READ | Protection::WRITE)
+            .expect("first allocation")
+            .expect("an address");
+        // The same hinted address is now taken: the claim must fail softly.
+        assert!(matches!(
+            allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE),
+            Ok(None)
+        ));
+        // An unaligned hint over the taken range is refused too.
+        assert!(matches!(
+            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
+            Ok(None)
+        ));
+        free_local(base, 0x1000).expect("free");
+        // An unaligned hint over the now-free range rounds down and
+        // allocates at `base`; that is not the exact claim asked for, so the
+        // mapping must be released again and the hint refused.
+        assert!(matches!(
+            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
+            Ok(None)
+        ));
+        // Nothing is left behind: the exact claim succeeds again.
+        let reclaimed = allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE)
+            .expect("re-claim");
+        assert_eq!(reclaimed, Some(base));
+        free_local(base, 0x1000).expect("free");
     }
 
     #[test]

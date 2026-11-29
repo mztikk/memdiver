@@ -51,13 +51,21 @@ pub const MAX_MODULE_FILE_SIZE: u64 = 1024 * 1024 * 1024;
 
 #[cfg(target_os = "linux")]
 mod linux;
+mod maps;
 #[cfg(target_os = "linux")]
-pub use linux::{ProcessHandle, enable_debug_privilege, processes};
+pub use linux::{
+    ProcessHandle, allocate_local_at, allocation_granularity, application_range,
+    enable_debug_privilege, free_local, local_regions, page_size, parse_start_time, processes,
+    protect_local,
+};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{ProcessHandle, enable_debug_privilege, processes};
+pub use windows::{
+    ProcessHandle, allocate_local_at, allocation_granularity, application_range,
+    enable_debug_privilege, free_local, local_regions, page_size, processes, protect_local,
+};
 
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("memdiver supports only Linux and Windows targets");
@@ -321,6 +329,8 @@ pub enum CodeWriteFailure {
     /// Writing the bytes failed.
     Write(Box<Error>),
 }
+
+pub use maps::{MapsFields, parse_maps_fields, parse_maps_region};
 
 /// The result of a failed [`ProcessHandle::write_code`] call.
 ///

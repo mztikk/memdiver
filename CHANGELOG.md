@@ -9,6 +9,21 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- Memory allocation primitives: `Process::allocate`/`Process::allocate_near`
+  (Windows remote and local), `allocate_local`/`allocate_local_near` (every
+  platform), and `protect_local` for current-process protection changes on
+  Linux and Windows. Every allocation is an owning `Allocation` handle that
+  releases exactly once. The near search keeps the base within one signed
+  32-bit displacement of a target and searches free regions in
+  allocation-granularity steps; Linux remote allocation returns
+  `Unsupported` instead of faking success. New `Error::Allocate` and
+  `Error::Free` variants carry the process, size and OS error.
+- Wine/Proton process discovery: `discover_wine_processes`,
+  `classify_wine_process`, `mapped_image`, `matches_image`, `looks_like_wine`
+  and `base_name` classify `/proc/<pid>/{comm,exe,cmdline,maps}`, find the
+  Windows image path and base, tolerate the 15-character `comm` limit, and
+  take the game image names as a parameter. Ported from Runeforge's
+  `runeforge-wow/src/discovery.rs`.
 - New `memdiver-local` crate implements in-process `ProcessSelf`, cached
   `Direct` and i686 Windows `Guarded` read modes, raw typed/volatile accessors,
   scoped code writes and generic `RegionCache`/`SnapshotMemory` helpers.

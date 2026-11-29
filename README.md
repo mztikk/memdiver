@@ -35,6 +35,11 @@ in CI).
 | Look up a module by name or address | yes | yes |
 | Read region protection | yes | yes |
 | Change region protection | no | yes |
+| Change current-process protection (`protect_local`) | yes | yes |
+| Allocate memory in a process (`Process::allocate`, `allocate_near`) | no (`Unsupported`) | yes |
+| Allocate memory in the current process (`allocate_local`, `allocate_local_near`) | yes | yes |
+| Owning RAII allocation handle (`Allocation`, frees exactly once) | yes | yes |
+| Wine/Proton process discovery (`discover_wine_processes`) | yes | no (use name matching) |
 | Public slice pattern matching, all/overlapping and unique searches | yes | yes |
 | PE signature scanning, expected-RVA evidence and checked address resolution | yes | yes |
 | Wildcard pattern scan in one module or all modules | yes | yes |
