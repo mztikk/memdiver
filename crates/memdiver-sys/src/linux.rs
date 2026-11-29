@@ -14,6 +14,7 @@
 //! but installs a new address space; the pinned descriptor then returns zero
 //! bytes and reads report [`ErrorKind::AddressSpaceReplaced`].
 
+use crate::profile::profile_scope;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsString};
 use std::fmt;
@@ -87,6 +88,7 @@ impl ProcessHandle {
     /// reused during open, and [`ErrorKind::MalformedData`] when procfs data
     /// cannot be parsed.
     pub fn open_with(pid: u32, writable: bool) -> Result<Self, Error> {
+        profile_scope!("ProcessHandle::open_with");
         let proc_dir = File::open(format!("/proc/{pid}")).map_err(io_error)?;
 
         // Read the identity before and after opening the memory file. If the
@@ -191,6 +193,7 @@ impl ProcessHandle {
         if buffer.is_empty() {
             return Ok(0);
         }
+        profile_scope!("ProcessHandle::read");
         let offset = procfs_offset(address, buffer.len())?;
         let transferred = pread(&self.mem, buffer, offset).map_err(mem_io_error)?;
         if transferred == 0 {
@@ -212,6 +215,14 @@ impl ProcessHandle {
         if buffer.is_empty() {
             return Ok(0);
         }
+        profile_scope!("ProcessHandle::write");
+        self.write_unprofiled(address, buffer)
+    }
+
+    /// [`ProcessHandle::write`] without a profiling scope, for `write_code`,
+    /// which `Process::write_code` calls with its protection lock held: no
+    /// profiler callback may run inside that lock.
+    fn write_unprofiled(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
         let offset = procfs_offset(address, buffer.len())?;
         let transferred = pwrite(&self.mem, buffer, offset).map_err(mem_io_error)?;
         if transferred == 0 {
@@ -240,7 +251,7 @@ impl ProcessHandle {
         if buffer.is_empty() {
             return Ok(0);
         }
-        self.write(address, buffer)
+        self.write_unprofiled(address, buffer)
             .map_err(|source| CodeWriteError::Failed(CodeWriteFailure::Write(Box::new(source))))
     }
 
@@ -312,6 +323,7 @@ impl ProcessHandle {
     /// Returns an error when the process exited, PID reuse is detected, or
     /// `/proc/<pid>/maps` cannot be read or parsed.
     pub fn regions(&self) -> Result<Vec<RawRegion>, Error> {
+        profile_scope!("ProcessHandle::regions");
         Ok(self
             .maps_snapshot(true)?
             .into_iter()
@@ -329,6 +341,7 @@ impl ProcessHandle {
     ///
     /// Returns the same errors as [`ProcessHandle::regions`].
     pub fn regions_without_paths(&self) -> Result<Vec<RawRegion>, Error> {
+        profile_scope!("ProcessHandle::regions_without_paths");
         Ok(self
             .maps_snapshot(false)?
             .into_iter()
@@ -361,6 +374,7 @@ impl ProcessHandle {
     /// Returns an error when the process exited, PID reuse is detected, or
     /// `/proc/<pid>/maps` cannot be read or parsed.
     pub fn modules(&self) -> Result<Vec<RawModule>, Error> {
+        profile_scope!("ProcessHandle::modules");
         Ok(modules_from_entries(&self.maps_snapshot(true)?))
     }
 
@@ -383,6 +397,7 @@ impl ProcessHandle {
     /// mapped. Operating-system errors from opening or reading the file are
     /// preserved.
     pub fn read_module_file(&self, base: u64, path: &Path) -> Result<Vec<u8>, Error> {
+        profile_scope!("ProcessHandle::read_module_file");
         let entries = self.maps_snapshot(true)?;
 
         let entry = entries
@@ -529,6 +544,7 @@ impl ProcessHandle {
 ///
 /// Returns an error when `/proc` itself cannot be read.
 pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
+    profile_scope!("processes");
     let entries = std::fs::read_dir("/proc").map_err(io_error)?;
     let mut processes = Vec::new();
     for entry in entries {
@@ -807,9 +823,9 @@ fn poll_pidfd(fd: RawFd, timeout: Option<Duration>) -> Result<bool, Error> {
 }
 
 fn poll_timeout_millis(remaining: Duration) -> libc::c_int {
-    let millis = remaining
-        .as_millis()
-        .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0));
+    let millis = remaining.as_millis().saturating_add(u128::from(
+        !remaining.subsec_nanos().is_multiple_of(1_000_000),
+    ));
     millis.min(libc::c_int::MAX as u128) as libc::c_int
 }
 
@@ -907,16 +923,16 @@ pub fn allocate_local_at(
         return Err(io_error(error));
     }
     let base = base as usize as u64;
-    if let Some(hint) = hint {
-        if base != hint {
-            // Kernels that ignore `MAP_FIXED_NOREPLACE` place the mapping
-            // elsewhere; that is not the exact claim the caller asked for.
-            // Release it and report the hint as unavailable.
-            // SAFETY: this mapping was just returned by the `mmap` above and
-            // is released exactly once here.
-            unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
-            return Ok(None);
-        }
+    if let Some(hint) = hint
+        && base != hint
+    {
+        // Kernels that ignore `MAP_FIXED_NOREPLACE` place the mapping
+        // elsewhere; that is not the exact claim the caller asked for.
+        // Release it and report the hint as unavailable.
+        // SAFETY: this mapping was just returned by the `mmap` above and
+        // is released exactly once here.
+        unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
+        return Ok(None);
     }
     Ok(Some(base))
 }
@@ -990,6 +1006,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
 ///
 /// Returns [`ErrorKind::Other`] when `/proc/self/maps` cannot be read.
 pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
+    profile_scope!("local_regions");
     let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
     let mut regions = Vec::new();
     for line in maps.split(|byte| *byte == b'\n') {

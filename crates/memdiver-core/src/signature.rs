@@ -1,5 +1,6 @@
 //! Generic PE signature scanning and address resolution.
 
+use crate::profile::profile_scope;
 use memdiver_image::{ImageLayout, PeError, PeImage};
 use thiserror::Error;
 
@@ -190,14 +191,14 @@ impl Signature {
                 name: self.name.clone(),
             }),
             [matched] => {
-                if let Some(expected) = self.expected_rva {
-                    if expected != matched.rva {
-                        return Err(SignatureError::UnexpectedRva {
-                            name: self.name.clone(),
-                            expected,
-                            found: matched.rva,
-                        });
-                    }
+                if let Some(expected) = self.expected_rva
+                    && expected != matched.rva
+                {
+                    return Err(SignatureError::UnexpectedRva {
+                        name: self.name.clone(),
+                        expected,
+                        found: matched.rva,
+                    });
                 }
                 let (address, resolved_rva) = self.resolve_match(image, matched, base)?;
                 if address.is_null() {
@@ -554,6 +555,7 @@ pub fn scan_image(
     pattern: &Pattern,
     sections: SectionFilter,
 ) -> std::result::Result<Vec<SignatureMatch>, SignatureError> {
+    profile_scope!("scan_image");
     let mut matches = Vec::new();
     for (index, section) in image.sections().iter().enumerate() {
         if !sections.allows(section.is_executable()) {
@@ -638,6 +640,7 @@ impl Process {
         module: &Module,
         signature: &Signature,
     ) -> Result<ResolvedSignature> {
+        profile_scope!("Process::resolve_signature_in_module_of");
         let Some(header_len) = usize::try_from(module.size())
             .ok()
             .filter(|size| *size > 0)

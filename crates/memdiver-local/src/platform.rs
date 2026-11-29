@@ -12,6 +12,8 @@ use std::ptr;
 
 use memdiver_core::{Address, Error, Protection, Region, RegionKind, Result};
 
+use crate::profile::profile_scope;
+
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(crate) struct ProcessSelf {
@@ -47,6 +49,7 @@ impl ProcessSelf {
         if out.is_empty() {
             return Ok(());
         }
+        profile_scope!("ProcessSelf::read");
         let offset = file_offset(address, out.len())?;
         let mut read = 0;
         while read < out.len() {
@@ -88,6 +91,7 @@ impl ProcessSelf {
         if bytes.is_empty() {
             return Ok(());
         }
+        profile_scope!("ProcessSelf::write");
         let offset = file_offset(address, bytes.len())?;
         let mut written = 0;
         while written < bytes.len() {
@@ -164,6 +168,7 @@ impl ProcessSelf {
         if out.is_empty() {
             return Ok(());
         }
+        profile_scope!("ProcessSelf::read");
         let source = local_pointer(address, out.len())?;
         let mut copied = 0;
         // SAFETY: `GetCurrentProcess` returns a pseudo-handle. `out` is valid
@@ -210,6 +215,17 @@ impl ProcessSelf {
     }
 
     pub(crate) fn write(&self, address: Address, bytes: &[u8]) -> Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        profile_scope!("ProcessSelf::write");
+        self.write_unprofiled(address, bytes)
+    }
+
+    /// [`ProcessSelf::write`] without a profiling scope, for the window in
+    /// which `write_code_current` has pages writable: no profiler callback
+    /// may run (or unwind) between the protection change and its restoration.
+    pub(crate) fn write_unprofiled(&self, address: Address, bytes: &[u8]) -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
@@ -346,6 +362,14 @@ fn local_pointer(address: Address, len: usize) -> Result<*const c_void> {
 
 /// Returns the committed local region containing `address`.
 pub(crate) fn query_region(address: Address) -> Option<Region> {
+    profile_scope!("platform::query_region");
+    query_region_unprofiled(address)
+}
+
+/// [`query_region`] without a profiling scope. The direct-read region cache
+/// calls this on a miss so that reads through a `DirectSession` never record
+/// a scope, even when they have to query the operating system.
+pub(crate) fn query_region_unprofiled(address: Address) -> Option<Region> {
     #[cfg(target_os = "linux")]
     {
         query_region_linux(address)
@@ -526,6 +550,7 @@ fn windows_protection(
 
 /// Enumerates committed local regions in ascending address order.
 pub(crate) fn enumerate_regions() -> Result<Vec<Region>> {
+    profile_scope!("platform::enumerate_regions");
     #[cfg(target_os = "linux")]
     {
         enumerate_regions_linux()
@@ -618,18 +643,18 @@ fn enumerate_regions_windows() -> Result<Vec<Region>> {
 /// for the duration of the call.
 pub(crate) unsafe fn copy_volatile(source: usize, out: &mut [u8]) {
     let mut offset = 0;
-    if source % std::mem::align_of::<u32>() == 0 {
-        let mut chunks = out.chunks_exact_mut(4);
-        for chunk in &mut chunks {
+    if source.is_multiple_of(std::mem::align_of::<u32>()) {
+        let (chunks, remainder) = out.as_chunks_mut::<4>();
+        for chunk in chunks {
             // SAFETY: the caller guarantees four readable bytes at
             // `source + offset`, which is 4-aligned because `source` is and
             // `offset` advances in steps of four.
             let value =
                 unsafe { ptr::read_volatile(ptr::with_exposed_provenance::<u32>(source + offset)) };
-            chunk.copy_from_slice(&value.to_ne_bytes());
+            *chunk = value.to_ne_bytes();
             offset += 4;
         }
-        for byte in chunks.into_remainder() {
+        for byte in remainder {
             // SAFETY: the caller guarantees a readable byte at `source + offset`.
             *byte =
                 unsafe { ptr::read_volatile(ptr::with_exposed_provenance::<u8>(source + offset)) };
@@ -693,6 +718,7 @@ pub(crate) fn write_code_current(address: Address, bytes: &[u8]) -> Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }
+    profile_scope!("platform::write_code_current");
     let pid = std::process::id();
     #[cfg(target_os = "linux")]
     {
@@ -702,7 +728,7 @@ pub(crate) fn write_code_current(address: Address, bytes: &[u8]) -> Result<()> {
     #[cfg(windows)]
     {
         let guard = WritableGuard::new(address, bytes.len())?;
-        let write_result = ProcessSelf::current()?.write(address, bytes);
+        let write_result = ProcessSelf::current()?.write_unprofiled(address, bytes);
         let restore_result = guard.restore();
         combine_write_and_restore(pid, address, bytes.len(), write_result, restore_result)
     }

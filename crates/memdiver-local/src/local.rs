@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use memdiver_core::{Address, Error, Memory, Region, Result};
 
 use crate::platform::{self, ProcessSelf};
+use crate::profile::profile_scope;
 use crate::region_cache::{ReadFault, RegionCache, SnapshotMemory};
 
 /// Which validated copy strategy a [`LocalMemory`] uses for reads.
@@ -75,6 +76,9 @@ impl DirectMemory {
     /// check.
     fn copy_checked(&self, address: Address, out: &mut [u8]) -> std::result::Result<(), ReadFault> {
         preflight(address, out)?;
+        // After the preflight so zero-length reads, which touch nothing,
+        // record nothing.
+        profile_scope!("DirectMemory::copy_checked");
         if self.guarded {
             return copy_guarded(address, out);
         }
@@ -118,7 +122,7 @@ fn preflight(address: Address, out: &[u8]) -> std::result::Result<(), ReadFault>
 }
 
 fn cache_query(address: u64) -> Option<crate::region_cache::Region> {
-    let region = platform::query_region(Address::new(address))?;
+    let region = platform::query_region_unprofiled(Address::new(address))?;
     let readable = region.protection().is_readable() && !region.protection().is_guarded();
     Some(crate::region_cache::Region {
         start: region.base().get(),

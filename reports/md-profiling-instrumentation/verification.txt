@@ -1,0 +1,68 @@
+Task: md-profiling-instrumentation (round 6, after review rounds 1-5).
+Feature-flagged profiling/puffin scopes in the library crates, MSRV 1.85 -> 1.92, windows-sys 0.59 -> 0.61,
+memdiver-local Criterion benchmarks. Host: Linux x86_64, rustc 1.100.1 stable. Each command below was run on the
+exact tree being committed; "tests passed" is the sum of `test result: ok` lines of that command.
+
+1. just ci   (fmt-check, clippy --all-features -D warnings, test --all-targets --all-features, doc tests, docs,
+   windows-check and windows-clippy for x86_64-pc-windows-gnu and i686-pc-windows-gnu)
+   -> exit 0, no warnings or errors, tests passed: 298
+2. MSRV commands exactly as in .github/workflows/ci.yml (toolchain 1.92.0, target added with
+   `rustup target add --toolchain 1.92.0 x86_64-pc-windows-gnu`):
+   cargo +1.92.0 check --workspace --all-targets --all-features --locked  -> exit 0
+   cargo +1.92.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked  -> exit 0
+3. cargo package --list --allow-dirty -p <crate>   for memdiver-sys, memdiver-core, memdiver-image, memdiver-local,
+   memdiver  -> exit 0 for all five. memdiver-local now excludes benches/ and tests/ (Cargo.toml `exclude`; cargo
+   ignores the excluded [[bench]] target with a warning, verified on a scratch crate). Its package contents:
+   .cargo_vcs_info.json
+   Cargo.lock
+   Cargo.toml
+   Cargo.toml.orig
+   LICENSE-APACHE
+   LICENSE-MIT
+   README.md
+   src/guarded_copy.rs
+   src/lib.rs
+   src/local.rs
+   src/platform.rs
+   src/profile.rs
+   src/raw.rs
+   src/region_cache.rs
+   A full `cargo package -p memdiver-local` cannot be verified before release: it resolves memdiver-core 0.4.0 from
+   the registry, which lacks the new `profile-with-puffin` feature. That is expected for an unreleased feature.
+4. cargo clippy --workspace --all-targets -- -D warnings   (default features)  -> exit 0
+5. cargo test --workspace   (default features)  -> exit 0, tests passed: 296
+6. Wine x86_64 (the `just wine-test` recipe line: WINEPREFIX=$PWD/target/wine-x64 WINEDEBUG=-all
+   WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+   CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features
+   --target x86_64-pc-windows-gnu):
+   attempt 1 -> exit 101: one failure, memdiver-sys windows::tests::a_second_hinted_local_claim_is_refused_not_moved
+   attempt 2 (same tree) -> exit 0, tests passed: 286, profiling tests ok: 2/2
+7. Wine i686 (the second `just wine-test` line: same environment with WINEPREFIX=$PWD/target/wine-wow64 and
+   CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine, --target i686-pc-windows-gnu)
+   -> exit 0, tests passed: 287, profiling tests ok: 2/2
+
+== The flaky Wine test (PRE-EXISTING, reproduced on the unmodified baseline) ==
+a_second_hinted_local_claim_is_refused_not_moved frees a fixed address and re-claims it while the other
+memdiver-sys unit tests run in parallel threads. Measured with the memdiver-sys unit-test .exe under Wine x86_64,
+full suite run 40 times each: baseline commit 18622d9 (windows-sys 0.59) failed 6/40; this tree failed 10/40.
+On this tree: the test alone 0/20 failures, the suite with --test-threads=1 0/20, the parallel suite 3/20. So it is a
+parallel-test race that exists without this change (whether 10/40 differs from 6/40 is INCONCLUSIVE at these sample
+sizes: I did not test for it and make no claim either way). It is out of scope for this task and left unfixed; a separate fix (serialise or randomise the address) is
+recommended.
+
+== Test coverage notes ==
+puffin_scopes.rs / profiling.rs assert frames across off -> on -> off, that zero-length reads and DirectSession reads
+(cold and warm) record no frame, and that every expected scope name is recorded. profiling.rs also runs the scoped
+code write on the fixture's executable, non-writable CODE target (writing back its existing bytes), asserts the page
+protection is identical afterwards (on Linux and under Wine), and asserts that with recording on only the core
+`Process::write_code` scope appears for it: `ProcessHandle::write` must not have recorded yet.
+They do NOT test a profiler clock or reporter callback that unwinds or re-enters; the code avoids that by construction:
+no scope on protection changes (`ProcessHandle::protect`, `protect_local`, `Process::protect`), raw allocations, frees,
+`ProcessHandle::write_code`, or the write inside write_code's protection window (`write_unprofiled` in memdiver-sys on
+Linux and Windows, and in memdiver-local on Windows); `Process::write_code` is scoped before its protection lock.
+
+== Benchmarks (not a gate) == reports/benchmarks/memdiver-local-profiling.md, re-run on the round-2 tree; later
+changes only removed or relocated scopes outside the benchmarked read paths.
+
+== Not run ==
+Native Windows (Wine only), cargo +1.85 (MSRV is now 1.92), live games.

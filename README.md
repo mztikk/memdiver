@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/memdiver.svg)](https://crates.io/crates/memdiver)
 [![docs.rs](https://docs.rs/memdiver/badge.svg)](https://docs.rs/memdiver)
-[![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](#toolchain)
+[![MSRV](https://img.shields.io/badge/MSRV-1.92-blue.svg)](#toolchain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 `memdiver` is a production-grade Rust library for reading and writing the memory
@@ -128,6 +128,40 @@ bindings). Use a `path` dependency when working inside the workspace.
 
 The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
 low-level `memdiver-sys` bindings. Most users only need `memdiver`.
+
+### Optional profiling
+
+The library crates can record [`profiling`](https://crates.io/crates/profiling)
+scopes. Enable the `profile-with-puffin` feature on `memdiver` to turn it on
+everywhere (the facade only forwards the feature; it has no scopes of its own),
+or on one crate (it also enables the crates below it). The feature is not in a
+published release yet, so until the next release use a path or git dependency:
+
+```toml
+memdiver = { git = "https://github.com/mztikk/memdiver", features = ["profile-with-puffin"] }
+# The application calls the `profiling`/puffin API itself, so it depends on
+# `profiling` directly, with the same backend feature (1.0.18 or newer):
+profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
+```
+
+| Crate | Scopes |
+|---|---|
+| `memdiver-sys` | One per operating-system operation: `ProcessHandle::{open_with, read, write, regions, regions_without_paths, modules, read_module_file}`, `processes`, `local_regions`. Zero-length transfers record nothing. Operations that leave a resource in a transient state (protection changes, raw allocations, frees run from `Drop`, the write inside a scoped code write) are deliberately not instrumented. `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken; `Process::protect` has no scope. |
+| `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
+| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports}`. |
+| `memdiver-local` | `ProcessSelf::read`/`write`, `platform::query_region`, `platform::enumerate_regions`, `platform::write_code_current`, `DirectMemory::copy_checked`. |
+
+The feature is off by default and the scopes then compile to nothing (the
+`profiling` dependency is not even built). When it is on, nothing is recorded until the application calls
+`profiling::puffin::set_scopes_on(true)`. The library never enables puffin, ends
+a frame, or opens a server: call `profiling::finish_frame!()` once per frame and
+attach `puffin_http`/`puffin_egui` yourself. Reads through a `DirectSession` never
+open a scope, even on a region-cache miss, because a scope costs more than the
+few nanoseconds they take. While puffin is recording, scopes on the other
+transfer paths allocate in puffin's buffers, so the allocation-free `read_into`
+guarantee holds only with the feature or puffin off. Only one `profiling` backend can be enabled at a time.
+`just bench-local-all` measures the cost of each configuration for
+`memdiver-local`.
 
 ## Quick start
 
@@ -529,7 +563,7 @@ both the façade and core, and `memdiver-local` depending on core/sys.
 
 ### Toolchain
 
-The workspace uses Rust edition 2024 and has an MSRV of **1.85**. Formatting is
+The workspace uses Rust edition 2024 and has an MSRV of **1.92**. Formatting is
 checked by `rustfmt`; lints are checked with `clippy -D warnings` for both the
 host and the Windows target. Continuous integration runs the Linux suite, the
 Windows suite, and an MSRV check.

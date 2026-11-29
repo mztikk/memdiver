@@ -74,3 +74,18 @@ snapshot id:
 # Verify that the staged change equals its reviewed snapshot.
 snapshot-check id:
     bash scripts/review-snapshot.sh check {{id}}
+
+# Benchmark memdiver-local with the profiling scopes compiled out.
+bench-local:
+    cargo bench -p memdiver-local --bench local_reads -- --save-baseline off
+
+# Benchmark with the puffin scopes compiled in but off at run time.
+bench-local-puffin:
+    cargo bench -p memdiver-local --features profile-with-puffin --bench local_reads -- --save-baseline puffin-off
+
+# Benchmark with puffin recording every scope.
+bench-local-puffin-on:
+    MEMDIVER_BENCH_PUFFIN_SCOPES=1 cargo bench -p memdiver-local --features profile-with-puffin --bench local_reads -- --save-baseline puffin-on
+
+# All three benchmark configurations, for the instrumentation overhead.
+bench-local-all: bench-local bench-local-puffin bench-local-puffin-on

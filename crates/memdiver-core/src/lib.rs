@@ -78,6 +78,7 @@ mod pointer;
 mod privilege;
 mod process;
 mod process_info;
+mod profile;
 mod region;
 mod scan;
 mod signature;

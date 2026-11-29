@@ -1,0 +1,3483 @@
+# review snapshot: md-profiling-instrumentation
+# base commit: 18622d9a043bec93077cf2a18863424e38a33738
+# branch: main
+
+## changed files (status)
+M	.github/workflows/ci.yml
+M	AGENTS.md
+M	CHANGELOG.md
+M	Cargo.lock
+M	Cargo.toml
+M	Justfile
+M	README.md
+M	STATUS.md
+M	crates/memdiver-core/Cargo.toml
+M	crates/memdiver-core/src/allocation.rs
+M	crates/memdiver-core/src/batch.rs
+M	crates/memdiver-core/src/exports.rs
+M	crates/memdiver-core/src/lib.rs
+M	crates/memdiver-core/src/memory.rs
+M	crates/memdiver-core/src/pointer.rs
+M	crates/memdiver-core/src/process.rs
+A	crates/memdiver-core/src/profile.rs
+M	crates/memdiver-core/src/scan.rs
+M	crates/memdiver-core/src/signature.rs
+M	crates/memdiver-core/src/strings.rs
+M	crates/memdiver-core/src/testing.rs
+M	crates/memdiver-core/src/wine.rs
+M	crates/memdiver-image/Cargo.toml
+M	crates/memdiver-image/src/lib.rs
+A	crates/memdiver-image/src/profile.rs
+M	crates/memdiver-integration-tests/Cargo.toml
+M	crates/memdiver-integration-tests/tests/common/mod.rs
+A	crates/memdiver-integration-tests/tests/profiling.rs
+M	crates/memdiver-local/Cargo.toml
+A	crates/memdiver-local/benches/local_reads.rs
+M	crates/memdiver-local/src/guarded_copy.rs
+M	crates/memdiver-local/src/lib.rs
+M	crates/memdiver-local/src/local.rs
+M	crates/memdiver-local/src/platform.rs
+A	crates/memdiver-local/src/profile.rs
+M	crates/memdiver-local/src/region_cache.rs
+A	crates/memdiver-local/tests/puffin_scopes.rs
+M	crates/memdiver-sys/Cargo.toml
+M	crates/memdiver-sys/src/lib.rs
+M	crates/memdiver-sys/src/linux.rs
+A	crates/memdiver-sys/src/profile.rs
+M	crates/memdiver-sys/src/windows.rs
+M	crates/memdiver/Cargo.toml
+M	docs/extraction/DECISION_LOG.md
+A	reports/benchmarks/memdiver-local-profiling.md
+A	reports/md-profiling-instrumentation/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+f83f273f1979e88de0a9a9d996e5b3368e3a88486a274c0bb3b98c1c0b28b7b9  Cargo.lock  (lockfile)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
++[[package]]
++name = "aho-corasick"
++version = "1.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
++dependencies = [
++ "memchr",
++]
++[[package]]
++name = "anes"
++version = "0.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
++[[package]]
++name = "anstyle"
++version = "1.0.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
++[[package]]
++name = "anyhow"
++version = "1.0.105"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
++[[package]]
++name = "autocfg"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
++[[package]]
++name = "byteorder"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
++[[package]]
++name = "cast"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++[[package]]
++name = "ciborium"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
++dependencies = [
++ "ciborium-io",
++ "ciborium-ll",
++ "serde",
++]
++[[package]]
++name = "ciborium-io"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
++[[package]]
++name = "ciborium-ll"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
++dependencies = [
++ "ciborium-io",
++ "half",
++]
++[[package]]
++name = "clap"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
++dependencies = [
++ "clap_builder",
++]
++[[package]]
++name = "clap_builder"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
++dependencies = [
++ "anstyle",
++ "clap_lex",
++]
++[[package]]
++name = "clap_lex"
++version = "1.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
++[[package]]
++name = "criterion"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1c047a62b0cc3e145fa84415a3191f628e980b194c2755aa12300a4e6cbd928"
++dependencies = [
++ "anes",
++ "cast",
++ "ciborium",
++ "clap",
++ "criterion-plot",
++ "itertools 0.13.0",
++ "num-traits",
++ "oorandom",
++ "regex",
++ "serde",
++ "serde_json",
++ "tinytemplate",
++ "walkdir",
++]
++[[package]]
++name = "criterion-plot"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b1bcc0dc7dfae599d84ad0b1a55f80cde8af3725da8313b528da95ef783e338"
++dependencies = [
++ "cast",
++ "itertools 0.13.0",
++]
++[[package]]
++name = "crunchy"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
++[[package]]
++name = "either"
++version = "1.19.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
++[[package]]
++name = "half"
++version = "2.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
++dependencies = [
++ "cfg-if",
++ "crunchy",
++ "zerocopy",
++]
++[[package]]
++name = "itertools"
++version = "0.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
++dependencies = [
++ "either",
++]
++[[package]]
++name = "itertools"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
++dependencies = [
++ "either",
++]
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++[[package]]
++name = "lock_api"
++version = "0.4.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
++dependencies = [
++ "scopeguard",
++]
++ "profiling",
++ "profiling",
++ "profiling",
++ "criterion",
++ "profiling",
++ "profiling",
++[[package]]
++name = "num-traits"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
++dependencies = [
++ "autocfg",
++]
++[[package]]
++name = "oorandom"
++version = "11.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
++[[package]]
++name = "parking_lot"
++version = "0.12.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
++dependencies = [
++ "lock_api",
++ "parking_lot_core",
++]
++[[package]]
++name = "parking_lot_core"
++version = "0.9.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "redox_syscall",
++ "smallvec",
++ "windows-link",
++]
++[[package]]
++name = "profiling"
++version = "1.0.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
++dependencies = [
++ "profiling-procmacros",
++ "puffin",
++]
++[[package]]
++name = "profiling-procmacros"
++version = "1.0.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4488a4a36b9a4ba6b9334a32a39971f77c1436ec82c38707bce707699cc3bbcb"
++dependencies = [
++ "quote",
++ "syn 2.0.119",
++]
++[[package]]
++name = "puffin"
++version = "0.20.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "84b514d95a258be801fde8a1ff1c974f4a4841d9750f5d1d6690fc07a5ad4049"
++dependencies = [
++ "anyhow",
++ "byteorder",
++ "cfg-if",
++ "itertools 0.14.0",
++ "parking_lot",
++]
++[[package]]
++name = "redox_syscall"
++version = "0.5.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
++dependencies = [
++ "bitflags",
++]
++[[package]]
++name = "regex"
++version = "1.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-automata",
++ "regex-syntax",
++]
++[[package]]
++name = "regex-automata"
++version = "0.4.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-syntax",
++]
++[[package]]
++name = "regex-syntax"
++version = "0.8.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
++[[package]]
++name = "same-file"
++version = "1.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
++dependencies = [
++ "winapi-util",
++]
++[[package]]
++name = "scopeguard"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
++[[package]]
++name = "serde"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++dependencies = [
++ "serde_core",
++ "serde_derive",
++]
++[[package]]
++name = "serde_core"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++dependencies = [
++ "serde_derive",
++]
++[[package]]
++name = "serde_derive"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.9",
++]
++[[package]]
++name = "serde_json"
++version = "1.0.154"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++[[package]]
++name = "smallvec"
++version = "1.16.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
++[[package]]
++name = "tinytemplate"
++version = "1.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be4d6b5f19ff7664e8c98d03e2139cb510db9b0a60b55f8e8709b689d939b6bc"
++dependencies = [
++ "serde",
++ "serde_json",
++]
+-name = "windows-sys"
+-version = "0.59.0"
++name = "walkdir"
++version = "2.5.1"
+-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
++checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
+- "windows-targets",
++ "same-file",
++ "winapi-util",
+-name = "windows-targets"
+-version = "0.52.6"
++name = "winapi-util"
++version = "0.1.11"
+-checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+- "windows_aarch64_gnullvm",
+- "windows_aarch64_msvc",
+- "windows_i686_gnu",
+- "windows_i686_gnullvm",
+- "windows_i686_msvc",
+- "windows_x86_64_gnu",
+- "windows_x86_64_gnullvm",
+- "windows_x86_64_msvc",
++ "windows-sys",
+-name = "windows_aarch64_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+-[[package]]
+-name = "windows_aarch64_msvc"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+-[[package]]
+-name = "windows_i686_gnu"
+-version = "0.52.6"
++name = "windows-link"
++version = "0.2.1"
+-checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+-name = "windows_i686_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+-[[package]]
+-name = "windows_i686_msvc"
+-version = "0.52.6"
++name = "windows-sys"
++version = "0.61.2"
+-checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link",
++]
+-name = "windows_x86_64_gnu"
+-version = "0.52.6"
++name = "zerocopy"
++version = "0.8.66"
+-checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
++dependencies = [
++ "zerocopy-derive",
++]
+-name = "windows_x86_64_gnullvm"
+-version = "0.52.6"
++name = "zerocopy-derive"
++version = "0.8.66"
+-checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
+-name = "windows_x86_64_msvc"
+-version = "0.52.6"
++name = "zmij"
++version = "1.0.23"
+-checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+-rust-version = "1.85"
++rust-version = "1.92"
++criterion = { version = "0.7", default-features = false, features = [
++    "cargo_bench_support",
++] }
++profiling = "1.0.18"
+-windows-sys = { version = "0.59", features = [
++windows-sys = { version = "0.61", features = [
++# Records `profiling` scopes around scans, batches, exports, signatures, allocation
++# and process opening, and enables the same feature in `memdiver-sys` and
++# `memdiver-image`. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = [
++    "dep:profiling",
++    "profiling/profile-with-puffin",
++    "memdiver-image/profile-with-puffin",
++    "memdiver-sys/profile-with-puffin",
++]
++profiling = { workspace = true, optional = true }
++[features]
++# Records `profiling` scopes around PE parsing. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
++profiling = { workspace = true, optional = true }
++[features]
++# Runs `tests/profiling.rs`: every layer's profiling scopes through the façade.
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin", "memdiver/profile-with-puffin"]
++[dependencies]
++profiling = { workspace = true, optional = true }
++# Workspace-only: the benchmark and the puffin scope test are not part of the package.
++exclude = ["benches/", "tests/"]
++[features]
++# Records `profiling` scopes around the OS transfers, region queries and
++# direct copies, and enables the same feature in `memdiver-core` and
++# `memdiver-sys`. Scopes are compiled out unless this is enabled, and they stay
++# inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`).
++profile-with-puffin = [
++    "dep:profiling",
++    "profiling/profile-with-puffin",
++    "memdiver-core/profile-with-puffin",
++    "memdiver-sys/profile-with-puffin",
++]
++profiling = { workspace = true, optional = true }
++criterion.workspace = true
++[[bench]]
++name = "local_reads"
++harness = false
++[features]
++# Records `profiling` scopes around operating-system operations. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
++profiling = { workspace = true, optional = true }
++profile-with-puffin = [
++    "memdiver-core/profile-with-puffin",
++    "memdiver-image/profile-with-puffin",
++    "memdiver-local/profile-with-puffin",
++]
+
+## unsafe delta (added/removed lines mentioning unsafe)
+-            unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
++        unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
+-                unsafe {
++            unsafe {
+-            unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
++        unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
+
+### BEGIN DIFF
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1cc0238..f66908e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -58,17 +58,17 @@ jobs:
+         run: cargo test --workspace --doc --all-features
+ 
+   msrv:
+-    name: MSRV (1.85)
++    name: MSRV (1.92)
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v4
+       - uses: dtolnay/rust-toolchain@stable
+         with:
+-          toolchain: "1.85.0"
++          toolchain: "1.92.0"
+       - uses: Swatinem/rust-cache@v2
+       - name: Install Windows target for MSRV
+-        run: rustup target add --toolchain 1.85.0 x86_64-pc-windows-gnu
++        run: rustup target add --toolchain 1.92.0 x86_64-pc-windows-gnu
+       - name: Check workspace
+-        run: cargo +1.85.0 check --workspace --all-targets --all-features --locked
++        run: cargo +1.92.0 check --workspace --all-targets --all-features --locked
+       - name: Check Windows target
+-        run: cargo +1.85.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked
++        run: cargo +1.92.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked
+diff --git a/AGENTS.md b/AGENTS.md
+index 09193cf..84fd555 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -385,7 +385,7 @@ Do this deliberately; do not skip it because the diff is small.
+ 
+ ## Toolchain
+ 
+-* Rust edition 2024, MSRV **1.85**, pinned `stable` in `rust-toolchain.toml`.
++* Rust edition 2024, MSRV **1.92**, pinned `stable` in `rust-toolchain.toml`.
+ * Windows cross-check target: `x86_64-pc-windows-gnu`.
+ * Do not use language or standard-library features newer than the MSRV in
+   library code. Test-only code may still be constrained by the CI MSRV job;
+@@ -404,7 +404,7 @@ memdiver-integration-tests   ->  public API only, fixture binary
+ 
+ ## New invariants
+ 
+-19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`.
++19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`. The one recorded exception (DL-005) is the optional `profile-with-puffin` feature: while puffin is recording, its scopes on the transfer paths append to puffin's own buffers, which allocate. With the feature off, or puffin switched off, the guarantee is unchanged, and reads through a `DirectSession` never open a scope (not even on a region-cache miss).
+ 20. `Pattern` slice scanning is public and deterministic. `find_unique` returns an error on zero or multiple matches and names the pattern. Patterns carry no game data; anchors and RVAs belong to consumers.
+ 21. Signature resolution (`Resolve` steps over a matched pattern) is generic: no game-specific section names, build numbers or anchor names. It validates operand offsets and instruction bounds before reading, and fails closed on out-of-range or overflow.
+ 22. `memdiver-image` parses borrowed bytes with bounds checks on every header, section and directory access. Truncated or hostile input returns an error, never a panic. It accepts both file bytes and copied memory.
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index cc883d2..0d6bb2b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
+ This project follows [SemVer](https://semver.org/). Before 1.0, the minor
+ version is bumped for backwards-incompatible changes.
+ 
++## [Unreleased]
++
++### Changed
++
++- MSRV raised from 1.85 to **1.92**, the minimum of puffin 0.20 (used by
++  `profile-with-puffin`). The collapsible-`if` and `is_multiple_of` lints this
++  enables were applied (let chains, `as_chunks`).
++- `windows-sys` updated from 0.59 to 0.61.
++
++### Added
++
++- `profile-with-puffin` feature on every library crate (`memdiver`,
++  `memdiver-core`, `memdiver-image`, `memdiver-local`, `memdiver-sys`; each
++  enables the crates it depends on): records `profiling`/puffin scopes around
++  OS operations (`memdiver-sys`), process opening, scans, batches, exports,
++  signature resolution and allocation (`memdiver-core`), PE parsing
++  (`memdiver-image`) and current-process transfers, region queries and
++  `LocalMemory` direct copies (`memdiver-local`). The scopes compile to nothing
++  without the feature and stay inert until the application enables puffin; the
++  library never ends frames or starts servers. Tests in
++  `memdiver-local/tests/puffin_scopes.rs` and
++  `memdiver-integration-tests/tests/profiling.rs`.
++- Criterion benchmarks for the `memdiver-local` read, query and write paths
++  (`just bench-local-all` compares the instrumentation off, compiled in and
++  recording).
++
+ ## [0.4.0] - 2026-11-29
+ 
+ ### Breaking changes
+diff --git a/Cargo.lock b/Cargo.lock
+index 80c2050..1fbbf98 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,6 +2,39 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "aho-corasick"
++version = "1.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
++name = "anes"
++version = "0.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
++
++[[package]]
++name = "anstyle"
++version = "1.0.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
++
++[[package]]
++name = "anyhow"
++version = "1.0.105"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
++
++[[package]]
++name = "autocfg"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
++
+ [[package]]
+ name = "bitflags"
+ version = "2.13.2"
+@@ -14,6 +47,119 @@ version = "1.25.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+ 
++[[package]]
++name = "byteorder"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
++
++[[package]]
++name = "cast"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
++name = "ciborium"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
++dependencies = [
++ "ciborium-io",
++ "ciborium-ll",
++ "serde",
++]
++
++[[package]]
++name = "ciborium-io"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
++
++[[package]]
++name = "ciborium-ll"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
++dependencies = [
++ "ciborium-io",
++ "half",
++]
++
++[[package]]
++name = "clap"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
++dependencies = [
++ "clap_builder",
++]
++
++[[package]]
++name = "clap_builder"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
++dependencies = [
++ "anstyle",
++ "clap_lex",
++]
++
++[[package]]
++name = "clap_lex"
++version = "1.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
++
++[[package]]
++name = "criterion"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1c047a62b0cc3e145fa84415a3191f628e980b194c2755aa12300a4e6cbd928"
++dependencies = [
++ "anes",
++ "cast",
++ "ciborium",
++ "clap",
++ "criterion-plot",
++ "itertools 0.13.0",
++ "num-traits",
++ "oorandom",
++ "regex",
++ "serde",
++ "serde_json",
++ "tinytemplate",
++ "walkdir",
++]
++
++[[package]]
++name = "criterion-plot"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b1bcc0dc7dfae599d84ad0b1a55f80cde8af3725da8313b528da95ef783e338"
++dependencies = [
++ "cast",
++ "itertools 0.13.0",
++]
++
++[[package]]
++name = "crunchy"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
++
++[[package]]
++name = "either"
++version = "1.19.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
++
+ [[package]]
+ name = "goblin"
+ version = "0.10.3"
+@@ -25,12 +171,56 @@ dependencies = [
+  "scroll",
+ ]
+ 
++[[package]]
++name = "half"
++version = "2.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
++dependencies = [
++ "cfg-if",
++ "crunchy",
++ "zerocopy",
++]
++
++[[package]]
++name = "itertools"
++version = "0.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
++dependencies = [
++ "either",
++]
++
++[[package]]
++name = "itertools"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
++dependencies = [
++ "either",
++]
++
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++
+ [[package]]
+ name = "libc"
+ version = "0.2.191"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+ 
++[[package]]
++name = "lock_api"
++version = "0.4.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
++dependencies = [
++ "scopeguard",
++]
++
+ [[package]]
+ name = "log"
+ version = "0.4.35"
+@@ -61,6 +251,7 @@ dependencies = [
+  "memchr",
+  "memdiver-image",
+  "memdiver-sys",
++ "profiling",
+  "thiserror",
+ ]
+ 
+@@ -68,6 +259,7 @@ dependencies = [
+ name = "memdiver-image"
+ version = "0.4.0"
+ dependencies = [
++ "profiling",
+  "thiserror",
+ ]
+ 
+@@ -77,6 +269,7 @@ version = "0.4.0"
+ dependencies = [
+  "libc",
+  "memdiver",
++ "profiling",
+  "windows-sys",
+ ]
+ 
+@@ -85,8 +278,10 @@ name = "memdiver-local"
+ version = "0.4.0"
+ dependencies = [
+  "bytemuck",
++ "criterion",
+  "memdiver-core",
+  "memdiver-sys",
++ "profiling",
+  "windows-sys",
+ ]
+ 
+@@ -96,9 +291,48 @@ version = "0.4.0"
+ dependencies = [
+  "bitflags",
+  "libc",
++ "profiling",
+  "windows-sys",
+ ]
+ 
++[[package]]
++name = "num-traits"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
++dependencies = [
++ "autocfg",
++]
++
++[[package]]
++name = "oorandom"
++version = "11.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
++
++[[package]]
++name = "parking_lot"
++version = "0.12.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
++dependencies = [
++ "lock_api",
++ "parking_lot_core",
++]
++
++[[package]]
++name = "parking_lot_core"
++version = "0.9.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "redox_syscall",
++ "smallvec",
++ "windows-link",
++]
++
+ [[package]]
+ name = "plain"
+ version = "0.2.3"
+@@ -114,6 +348,39 @@ dependencies = [
+  "unicode-ident",
+ ]
+ 
++[[package]]
++name = "profiling"
++version = "1.0.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
++dependencies = [
++ "profiling-procmacros",
++ "puffin",
++]
++
++[[package]]
++name = "profiling-procmacros"
++version = "1.0.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4488a4a36b9a4ba6b9334a32a39971f77c1436ec82c38707bce707699cc3bbcb"
++dependencies = [
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "puffin"
++version = "0.20.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "84b514d95a258be801fde8a1ff1c974f4a4841d9750f5d1d6690fc07a5ad4049"
++dependencies = [
++ "anyhow",
++ "byteorder",
++ "cfg-if",
++ "itertools 0.14.0",
++ "parking_lot",
++]
++
+ [[package]]
+ name = "quote"
+ version = "1.0.47"
+@@ -123,6 +390,59 @@ dependencies = [
+  "proc-macro2",
+ ]
+ 
++[[package]]
++name = "redox_syscall"
++version = "0.5.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
++dependencies = [
++ "bitflags",
++]
++
++[[package]]
++name = "regex"
++version = "1.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-automata",
++ "regex-syntax",
++]
++
++[[package]]
++name = "regex-automata"
++version = "0.4.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-syntax",
++]
++
++[[package]]
++name = "regex-syntax"
++version = "0.8.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
++
++[[package]]
++name = "same-file"
++version = "1.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
++dependencies = [
++ "winapi-util",
++]
++
++[[package]]
++name = "scopeguard"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
++
+ [[package]]
+ name = "scroll"
+ version = "0.13.0"
+@@ -143,6 +463,55 @@ dependencies = [
+  "syn 2.0.119",
+ ]
+ 
++[[package]]
++name = "serde"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++dependencies = [
++ "serde_core",
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.9",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.154"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
++[[package]]
++name = "smallvec"
++version = "1.16.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
++
+ [[package]]
+ name = "syn"
+ version = "2.0.119"
+@@ -185,6 +554,16 @@ dependencies = [
+  "syn 3.0.9",
+ ]
+ 
++[[package]]
++name = "tinytemplate"
++version = "1.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be4d6b5f19ff7664e8c98d03e2139cb510db9b0a60b55f8e8709b689d939b6bc"
++dependencies = [
++ "serde",
++ "serde_json",
++]
++
+ [[package]]
+ name = "unicode-ident"
+ version = "1.0.27"
+@@ -192,74 +571,61 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+ 
+ [[package]]
+-name = "windows-sys"
+-version = "0.59.0"
++name = "walkdir"
++version = "2.5.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
++checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
+ dependencies = [
+- "windows-targets",
++ "same-file",
++ "winapi-util",
+ ]
+ 
+ [[package]]
+-name = "windows-targets"
+-version = "0.52.6"
++name = "winapi-util"
++version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows_aarch64_gnullvm",
+- "windows_aarch64_msvc",
+- "windows_i686_gnu",
+- "windows_i686_gnullvm",
+- "windows_i686_msvc",
+- "windows_x86_64_gnu",
+- "windows_x86_64_gnullvm",
+- "windows_x86_64_msvc",
++ "windows-sys",
+ ]
+ 
+ [[package]]
+-name = "windows_aarch64_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+-
+-[[package]]
+-name = "windows_aarch64_msvc"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+-
+-[[package]]
+-name = "windows_i686_gnu"
+-version = "0.52.6"
++name = "windows-link"
++version = "0.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+ 
+ [[package]]
+-name = "windows_i686_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+-
+-[[package]]
+-name = "windows_i686_msvc"
+-version = "0.52.6"
++name = "windows-sys"
++version = "0.61.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link",
++]
+ 
+ [[package]]
+-name = "windows_x86_64_gnu"
+-version = "0.52.6"
++name = "zerocopy"
++version = "0.8.66"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
++dependencies = [
++ "zerocopy-derive",
++]
+ 
+ [[package]]
+-name = "windows_x86_64_gnullvm"
+-version = "0.52.6"
++name = "zerocopy-derive"
++version = "0.8.66"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
+ 
+ [[package]]
+-name = "windows_x86_64_msvc"
+-version = "0.52.6"
++name = "zmij"
++version = "1.0.23"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/Cargo.toml b/Cargo.toml
+index 9c85d37..39b11f9 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -5,7 +5,7 @@ resolver = "3"
+ [workspace.package]
+ version = "0.4.0"
+ edition = "2024"
+-rust-version = "1.85"
++rust-version = "1.92"
+ authors = ["Nils Feierabend <mztikk@outlook.de>"]
+ license = "MIT OR Apache-2.0"
+ repository = "https://github.com/mztikk/memdiver"
+@@ -15,6 +15,9 @@ categories = ["os", "api-bindings", "development-tools::debugging"]
+ [workspace.dependencies]
+ bytemuck = "1"
+ bitflags = "2"
++criterion = { version = "0.7", default-features = false, features = [
++    "cargo_bench_support",
++] }
+ goblin = { version = "0.10", default-features = false, features = [
+     "std",
+     "endian_fd",
+@@ -23,8 +26,9 @@ goblin = { version = "0.10", default-features = false, features = [
+ ] }
+ libc = "0.2"
+ memchr = "2"
++profiling = "1.0.18"
+ thiserror = "2"
+-windows-sys = { version = "0.59", features = [
++windows-sys = { version = "0.61", features = [
+     "Win32_Foundation",
+     "Win32_Security",
+     "Win32_System_Diagnostics_Debug",
+diff --git a/Justfile b/Justfile
+index 6228d3a..74c76a7 100644
+--- a/Justfile
++++ b/Justfile
+@@ -74,3 +74,18 @@ snapshot id:
+ # Verify that the staged change equals its reviewed snapshot.
+ snapshot-check id:
+     bash scripts/review-snapshot.sh check {{id}}
++
++# Benchmark memdiver-local with the profiling scopes compiled out.
++bench-local:
++    cargo bench -p memdiver-local --bench local_reads -- --save-baseline off
++
++# Benchmark with the puffin scopes compiled in but off at run time.
++bench-local-puffin:
++    cargo bench -p memdiver-local --features profile-with-puffin --bench local_reads -- --save-baseline puffin-off
++
++# Benchmark with puffin recording every scope.
++bench-local-puffin-on:
++    MEMDIVER_BENCH_PUFFIN_SCOPES=1 cargo bench -p memdiver-local --features profile-with-puffin --bench local_reads -- --save-baseline puffin-on
++
++# All three benchmark configurations, for the instrumentation overhead.
++bench-local-all: bench-local bench-local-puffin bench-local-puffin-on
+diff --git a/README.md b/README.md
+index 2c0132a..5561550 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ [![crates.io](https://img.shields.io/crates/v/memdiver.svg)](https://crates.io/crates/memdiver)
+ [![docs.rs](https://docs.rs/memdiver/badge.svg)](https://docs.rs/memdiver)
+-[![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](#toolchain)
++[![MSRV](https://img.shields.io/badge/MSRV-1.92-blue.svg)](#toolchain)
+ [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+ 
+ `memdiver` is a production-grade Rust library for reading and writing the memory
+@@ -129,6 +129,40 @@ bindings). Use a `path` dependency when working inside the workspace.
+ The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
+ low-level `memdiver-sys` bindings. Most users only need `memdiver`.
+ 
++### Optional profiling
++
++The library crates can record [`profiling`](https://crates.io/crates/profiling)
++scopes. Enable the `profile-with-puffin` feature on `memdiver` to turn it on
++everywhere (the facade only forwards the feature; it has no scopes of its own),
++or on one crate (it also enables the crates below it). The feature is not in a
++published release yet, so until the next release use a path or git dependency:
++
++```toml
++memdiver = { git = "https://github.com/mztikk/memdiver", features = ["profile-with-puffin"] }
++# The application calls the `profiling`/puffin API itself, so it depends on
++# `profiling` directly, with the same backend feature (1.0.18 or newer):
++profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
++```
++
++| Crate | Scopes |
++|---|---|
++| `memdiver-sys` | One per operating-system operation: `ProcessHandle::{open_with, read, write, regions, regions_without_paths, modules, read_module_file}`, `processes`, `local_regions`. Zero-length transfers record nothing. Operations that leave a resource in a transient state (protection changes, raw allocations, frees run from `Drop`, the write inside a scoped code write) are deliberately not instrumented. `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken; `Process::protect` has no scope. |
++| `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
++| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports}`. |
++| `memdiver-local` | `ProcessSelf::read`/`write`, `platform::query_region`, `platform::enumerate_regions`, `platform::write_code_current`, `DirectMemory::copy_checked`. |
++
++The feature is off by default and the scopes then compile to nothing (the
++`profiling` dependency is not even built). When it is on, nothing is recorded until the application calls
++`profiling::puffin::set_scopes_on(true)`. The library never enables puffin, ends
++a frame, or opens a server: call `profiling::finish_frame!()` once per frame and
++attach `puffin_http`/`puffin_egui` yourself. Reads through a `DirectSession` never
++open a scope, even on a region-cache miss, because a scope costs more than the
++few nanoseconds they take. While puffin is recording, scopes on the other
++transfer paths allocate in puffin's buffers, so the allocation-free `read_into`
++guarantee holds only with the feature or puffin off. Only one `profiling` backend can be enabled at a time.
++`just bench-local-all` measures the cost of each configuration for
++`memdiver-local`.
++
+ ## Quick start
+ 
+ ```rust
+@@ -529,7 +563,7 @@ both the façade and core, and `memdiver-local` depending on core/sys.
+ 
+ ### Toolchain
+ 
+-The workspace uses Rust edition 2024 and has an MSRV of **1.85**. Formatting is
++The workspace uses Rust edition 2024 and has an MSRV of **1.92**. Formatting is
+ checked by `rustfmt`; lints are checked with `clippy -D warnings` for both the
+ host and the Windows target. Continuous integration runs the Linux suite, the
+ Windows suite, and an MSRV check.
+diff --git a/STATUS.md b/STATUS.md
+index 1fe32c8..9163abd 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `9579514` (`feat: add allocation, local protection and Wine discovery`).
+-- Previous review task: `md-p6-alloc-protect-query` (APPROVED).
+-- Current phase: P7 (`md-p7-release-prep`).
+-- Completed phases: setup, P1, P2, P3, P4, P5, P6.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready.
++- Previous pushed commit: `18622d9` (`chore: prepare release 0.4.0`).
++- Previous review task: `md-p7-release-prep` (APPROVED).
++- Current task: `md-profiling-instrumentation` (post-P7, owner-requested): feature-flagged `profiling`/puffin scopes in the library crates (the `memdiver` facade only forwards the feature), `memdiver-local` benchmarks, MSRV 1.92 and `windows-sys` 0.61 (DL-005).
++- Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready. DL-005 records two relaxations of AGENTS.md rules in this task: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/crates/memdiver-core/Cargo.toml b/crates/memdiver-core/Cargo.toml
+index 30d8f7e..a7c5942 100644
+--- a/crates/memdiver-core/Cargo.toml
++++ b/crates/memdiver-core/Cargo.toml
+@@ -13,11 +13,23 @@ readme = "../../README.md"
+ 
+ [features]
+ testing = []
++# Records `profiling` scopes around scans, batches, exports, signatures, allocation
++# and process opening, and enables the same feature in `memdiver-sys` and
++# `memdiver-image`. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = [
++    "dep:profiling",
++    "profiling/profile-with-puffin",
++    "memdiver-image/profile-with-puffin",
++    "memdiver-sys/profile-with-puffin",
++]
+ 
+ [dependencies]
+ bytemuck.workspace = true
+ goblin.workspace = true
+ memchr.workspace = true
++profiling = { workspace = true, optional = true }
+ thiserror.workspace = true
+ memdiver-image.workspace = true
+ memdiver-sys.workspace = true
+diff --git a/crates/memdiver-core/src/allocation.rs b/crates/memdiver-core/src/allocation.rs
+index ef0fc11..8cf736b 100644
+--- a/crates/memdiver-core/src/allocation.rs
++++ b/crates/memdiver-core/src/allocation.rs
+@@ -16,6 +16,7 @@
+ //! (`MAP_FIXED_NOREPLACE` on Linux), so a racing allocation can never be
+ //! silently moved.
+ 
++use crate::profile::profile_scope;
+ use memdiver_sys::Protection;
+ 
+ use crate::address::Address;
+@@ -261,6 +262,7 @@ impl Process {
+     /// the rounded size overflows, [`Error::Unsupported`] on Linux, and
+     /// [`Error::Allocate`] when the operating system refuses the allocation.
+     pub fn allocate(&self, size: usize, protection: Protection) -> Result<Allocation<'_>> {
++        profile_scope!("Process::allocate");
+         self.allocate_with_hint(None, size, protection)
+     }
+ 
+@@ -282,6 +284,7 @@ impl Process {
+         size: usize,
+         protection: Protection,
+     ) -> Result<Allocation<'_>> {
++        profile_scope!("Process::allocate_near");
+         self.check_allocatable()?;
+         let size = rounded_size(self.pid, size, memdiver_sys::page_size())?;
+         let granularity = memdiver_sys::allocation_granularity();
+@@ -363,6 +366,7 @@ impl Process {
+ /// when the rounded size overflows, and [`Error::Allocate`] when the
+ /// operating system refuses the allocation.
+ pub fn allocate_local(size: usize, protection: Protection) -> Result<Allocation<'static>> {
++    profile_scope!("allocate_local");
+     let pid = std::process::id();
+     let size = rounded_size(pid, size, memdiver_sys::page_size())?;
+     let base = memdiver_sys::allocate_local_at(None, size, protection)
+@@ -395,6 +399,7 @@ pub fn allocate_local_near(
+     size: usize,
+     protection: Protection,
+ ) -> Result<Allocation<'static>> {
++    profile_scope!("allocate_local_near");
+     let pid = std::process::id();
+     let size = rounded_size(pid, size, memdiver_sys::page_size())?;
+     let granularity = memdiver_sys::allocation_granularity();
+diff --git a/crates/memdiver-core/src/batch.rs b/crates/memdiver-core/src/batch.rs
+index a7e24f3..ceef019 100644
+--- a/crates/memdiver-core/src/batch.rs
++++ b/crates/memdiver-core/src/batch.rs
+@@ -1,5 +1,6 @@
+ //! Batched memory transfers.
+ 
++use crate::profile::profile_scope;
+ use crate::{Address, Error, Process, Result};
+ 
+ impl Process {
+@@ -14,6 +15,7 @@ impl Process {
+     /// Returns [`Error::BatchRead`] when any entry fails, or
+     /// [`Error::Allocation`] when the result vector cannot be allocated.
+     pub fn read_many(&self, ranges: &[(Address, usize)]) -> Result<Vec<Vec<u8>>> {
++        profile_scope!("Process::read_many");
+         let mut results = Vec::new();
+         results
+             .try_reserve(ranges.len())
+@@ -46,15 +48,16 @@ impl Process {
+     /// Returns [`Error::ReadOnly`] when the handle is read-only and at least one
+     /// entry is non-empty, or [`Error::BatchWrite`] when an entry fails.
+     pub fn write_many(&self, writes: &[(Address, &[u8])]) -> Result<()> {
+-        if !self.is_writable() {
+-            if let Some((address, data)) = writes.iter().find(|(_, data)| !data.is_empty()) {
+-                return Err(Error::ReadOnly {
+-                    pid: self.pid,
+-                    operation: "Process::write_many",
+-                    address: *address,
+-                    len: data.len(),
+-                });
+-            }
++        profile_scope!("Process::write_many");
++        if !self.is_writable()
++            && let Some((address, data)) = writes.iter().find(|(_, data)| !data.is_empty())
++        {
++            return Err(Error::ReadOnly {
++                pid: self.pid,
++                operation: "Process::write_many",
++                address: *address,
++                len: data.len(),
++            });
+         }
+         for (index, (address, data)) in writes.iter().enumerate() {
+             self.write(*address, data)
+diff --git a/crates/memdiver-core/src/exports.rs b/crates/memdiver-core/src/exports.rs
+index 7049c68..1f7140b 100644
+--- a/crates/memdiver-core/src/exports.rs
++++ b/crates/memdiver-core/src/exports.rs
+@@ -1,5 +1,6 @@
+ //! Module export resolution from PE and ELF files.
+ 
++use crate::profile::profile_scope;
+ use std::collections::BTreeMap;
+ 
+ use goblin::elf::header::{ET_DYN, ET_EXEC};
+@@ -87,6 +88,7 @@ impl Process {
+     /// [`Error::ModuleExports`]/[`Error::ModuleParse`] when it cannot be
+     /// parsed.
+     pub fn module_exports_of(&self, module: &Module) -> Result<Vec<Export>> {
++        profile_scope!("Process::module_exports_of");
+         let path = module.path();
+         let bytes = self
+             .inner
+diff --git a/crates/memdiver-core/src/lib.rs b/crates/memdiver-core/src/lib.rs
+index 8a9c3f9..1b1b6c6 100644
+--- a/crates/memdiver-core/src/lib.rs
++++ b/crates/memdiver-core/src/lib.rs
+@@ -78,6 +78,7 @@ mod pointer;
+ mod privilege;
+ mod process;
+ mod process_info;
++mod profile;
+ mod region;
+ mod scan;
+ mod signature;
+diff --git a/crates/memdiver-core/src/memory.rs b/crates/memdiver-core/src/memory.rs
+index 4012fd3..e06beee 100644
+--- a/crates/memdiver-core/src/memory.rs
++++ b/crates/memdiver-core/src/memory.rs
+@@ -4,7 +4,9 @@
+ //! `&dyn Memory` can be passed through tables and test doubles while concrete
+ //! generic callers monomorphize without dynamic dispatch. [`MemoryExt`] adds
+ //! typed `Pod`, pointer and string helpers whose `read_into` paths fill
+-//! caller-owned buffers without allocating per read.
++//! caller-owned buffers without allocating per read. (The one exception is the
++//! optional `profile-with-puffin` feature while puffin is recording: its
++//! scopes on the transfer paths allocate in puffin's buffers.)
+ 
+ use bytemuck::Pod;
+ use memdiver_sys::PointerWidth;
+diff --git a/crates/memdiver-core/src/pointer.rs b/crates/memdiver-core/src/pointer.rs
+index 77a333e..42d7593 100644
+--- a/crates/memdiver-core/src/pointer.rs
++++ b/crates/memdiver-core/src/pointer.rs
+@@ -1,5 +1,6 @@
+ //! Pointer-width detection and pointer-chain resolution.
+ 
++use crate::profile::profile_scope;
+ use memdiver_sys::PointerWidth;
+ 
+ use crate::{Address, Error, Process, Result};
+@@ -56,6 +57,7 @@ impl Process {
+         offsets: &[u64],
+         width: PointerWidth,
+     ) -> Result<Address> {
++        profile_scope!("Process::resolve_pointer_chain");
+         let mut current = base;
+         for offset in offsets {
+             let pointer = self.read_pointer(current, width)?;
+diff --git a/crates/memdiver-core/src/process.rs b/crates/memdiver-core/src/process.rs
+index 623f621..5fe4b00 100644
+--- a/crates/memdiver-core/src/process.rs
++++ b/crates/memdiver-core/src/process.rs
+@@ -1,5 +1,6 @@
+ //! The safe process handle.
+ 
++use crate::profile::profile_scope;
+ use std::fmt;
+ use std::mem::size_of;
+ use std::sync::{Mutex, MutexGuard, PoisonError};
+@@ -122,6 +123,7 @@ impl Process {
+     /// has already exited or exits during the open (its source is classified
+     /// `ProcessExited`).
+     pub fn open_with(pid: u32, access: ProcessAccess) -> Result<Self> {
++        profile_scope!("Process::open_with");
+         let inner = ProcessHandle::open_with(pid, access.is_writable())
+             .map_err(|source| open_error(pid, source))?;
+         Ok(Self {
+@@ -198,6 +200,7 @@ impl Process {
+     /// [`Error::ProcessChanged`] when the matching process keeps changing, and
+     /// the same open errors as [`Process::open_with`] otherwise.
+     pub fn open_by_name_with(name: &str, access: ProcessAccess) -> Result<Self> {
++        profile_scope!("Process::open_by_name_with");
+         for _ in 0..OPEN_BY_NAME_ATTEMPTS {
+             let mut candidates = Self::find_by_name(name)?;
+             match candidates.len() {
+@@ -461,6 +464,9 @@ impl Process {
+                 len: buffer.len(),
+             });
+         }
++        // Declared before the lock so profiler callbacks (scope exit) run
++        // after the protection lock is released, never while it is held.
++        profile_scope!("Process::write_code");
+         let _protection = self.protection_guard();
+         validate_range(self.pid, address, buffer.len())?;
+         let len = buffer.len();
+@@ -872,6 +878,9 @@ impl Process {
+                 len,
+             });
+         }
++        // No profiling scope: a callback running after `protect` succeeded
++        // but before the caller has the previous protection could leave the
++        // page changed with no value to restore it.
+         let _protection = self.protection_guard();
+         validate_range(self.pid, address, len)?;
+         self.inner
+diff --git a/crates/memdiver-core/src/profile.rs b/crates/memdiver-core/src/profile.rs
+new file mode 100644
+index 0000000..4aaacee
+--- /dev/null
++++ b/crates/memdiver-core/src/profile.rs
+@@ -0,0 +1,30 @@
++//! Optional profiling scopes.
++//!
++//! With the `profile-with-puffin` feature, [`profile_scope!`] expands to
++//! `profiling::scope!` (which records a puffin scope once the consumer calls
++//! `profiling::puffin::set_scopes_on(true)`). Without it the macro expands to
++//! nothing, so the default build carries neither the dependency nor any code.
++//!
++//! The library never enables puffin, never ends a frame and never starts a
++//! server; those belong to the consumer (memdiver invariant 17). This crate
++//! opens scopes on the composite operations (process open, scans, batches,
++//! export resolution, signature resolution, allocation search and Wine
++//! discovery). The OS operations they perform are scoped by `memdiver-sys`
++//! and nest underneath.
++
++/// Opens a profiling scope that lasts until the end of the enclosing block.
++/// The name must be a string literal.
++#[cfg(feature = "profile-with-puffin")]
++macro_rules! profile_scope {
++    ($name:literal) => {
++        profiling::scope!($name);
++    };
++}
++
++/// Opens a profiling scope; compiled out without `profile-with-puffin`.
++#[cfg(not(feature = "profile-with-puffin"))]
++macro_rules! profile_scope {
++    ($name:literal) => {};
++}
++
++pub(crate) use profile_scope;
+diff --git a/crates/memdiver-core/src/scan.rs b/crates/memdiver-core/src/scan.rs
+index 77e8147..3571340 100644
+--- a/crates/memdiver-core/src/scan.rs
++++ b/crates/memdiver-core/src/scan.rs
+@@ -1,5 +1,6 @@
+ //! Pattern scanning across process memory.
+ 
++use crate::profile::profile_scope;
+ use std::mem::size_of;
+ 
+ use memchr::memchr;
+@@ -24,6 +25,7 @@ impl Process {
+     ///
+     /// Returns an error when the module or region list cannot be enumerated.
+     pub fn find_pattern(&self, pattern: &Pattern) -> Result<Option<Address>> {
++        profile_scope!("Process::find_pattern");
+         let modules = self.modules()?;
+         let regions = self.scan_regions()?;
+         let options = ScanOptions::default();
+@@ -85,6 +87,7 @@ impl Process {
+         module: &Module,
+         pattern: &Pattern,
+     ) -> Result<Option<Address>> {
++        profile_scope!("Process::find_pattern_in_module_of");
+         let regions = self.scan_regions()?;
+         let mut hits = Vec::new();
+         let mut buffer = Vec::new();
+@@ -116,6 +119,7 @@ impl Process {
+         pattern: &Pattern,
+         options: &ScanOptions,
+     ) -> Result<Vec<Address>> {
++        profile_scope!("Process::find_patterns_in_modules");
+         let modules = self.modules()?;
+         let regions = self.scan_regions()?;
+         let mut hits = Vec::new();
+@@ -151,6 +155,7 @@ impl Process {
+     /// [`Error::Allocation`] when an output buffer cannot be allocated, or the
+     /// fatal scan error when the target goes away mid-scan.
+     pub fn find_patterns(&self, pattern: &Pattern, options: &ScanOptions) -> Result<Vec<Address>> {
++        profile_scope!("Process::find_patterns");
+         let regions = self.scan_regions()?;
+         let mut hits = Vec::new();
+         let mut buffer = Vec::new();
+@@ -215,6 +220,7 @@ impl Process {
+         pattern: &Pattern,
+         options: &ScanOptions,
+     ) -> Result<Vec<Address>> {
++        profile_scope!("Process::find_patterns_in_module_of");
+         let regions = self.scan_regions()?;
+         let mut hits = Vec::new();
+         let mut buffer = Vec::new();
+@@ -437,6 +443,7 @@ fn scan_buffer(
+     limit: usize,
+     hits: &mut Vec<Address>,
+ ) -> Result<()> {
++    profile_scope!("scan_chunk");
+     let pattern_len = pattern.len();
+     if pattern_len == 0 || pattern_len > buffer.len() {
+         return Ok(());
+diff --git a/crates/memdiver-core/src/signature.rs b/crates/memdiver-core/src/signature.rs
+index 8bb27e8..d652b3b 100644
+--- a/crates/memdiver-core/src/signature.rs
++++ b/crates/memdiver-core/src/signature.rs
+@@ -1,5 +1,6 @@
+ //! Generic PE signature scanning and address resolution.
+ 
++use crate::profile::profile_scope;
+ use memdiver_image::{ImageLayout, PeError, PeImage};
+ use thiserror::Error;
+ 
+@@ -190,14 +191,14 @@ impl Signature {
+                 name: self.name.clone(),
+             }),
+             [matched] => {
+-                if let Some(expected) = self.expected_rva {
+-                    if expected != matched.rva {
+-                        return Err(SignatureError::UnexpectedRva {
+-                            name: self.name.clone(),
+-                            expected,
+-                            found: matched.rva,
+-                        });
+-                    }
++                if let Some(expected) = self.expected_rva
++                    && expected != matched.rva
++                {
++                    return Err(SignatureError::UnexpectedRva {
++                        name: self.name.clone(),
++                        expected,
++                        found: matched.rva,
++                    });
+                 }
+                 let (address, resolved_rva) = self.resolve_match(image, matched, base)?;
+                 if address.is_null() {
+@@ -554,6 +555,7 @@ pub fn scan_image(
+     pattern: &Pattern,
+     sections: SectionFilter,
+ ) -> std::result::Result<Vec<SignatureMatch>, SignatureError> {
++    profile_scope!("scan_image");
+     let mut matches = Vec::new();
+     for (index, section) in image.sections().iter().enumerate() {
+         if !sections.allows(section.is_executable()) {
+@@ -638,6 +640,7 @@ impl Process {
+         module: &Module,
+         signature: &Signature,
+     ) -> Result<ResolvedSignature> {
++        profile_scope!("Process::resolve_signature_in_module_of");
+         let Some(header_len) = usize::try_from(module.size())
+             .ok()
+             .filter(|size| *size > 0)
+diff --git a/crates/memdiver-core/src/strings.rs b/crates/memdiver-core/src/strings.rs
+index 4dcd1a4..de8c43e 100644
+--- a/crates/memdiver-core/src/strings.rs
++++ b/crates/memdiver-core/src/strings.rs
+@@ -1,5 +1,6 @@
+ //! Bounded string reads.
+ 
++use crate::profile::profile_scope;
+ use memchr::memchr;
+ use memdiver_sys::ErrorKind as OsErrorKind;
+ 
+@@ -77,6 +78,7 @@ pub(crate) fn read_c_string_with<F>(
+ where
+     F: FnMut(Address, &mut [u8]) -> Result<()>,
+ {
++    profile_scope!("read_c_string");
+     let mut result = Vec::new();
+     let mut offset = 0usize;
+     let mut buffer = [0u8; STRING_CHUNK_BYTES];
+@@ -147,6 +149,7 @@ pub(crate) fn read_utf16_string_with<F>(
+ where
+     F: FnMut(Address, &mut [u8]) -> Result<()>,
+ {
++    profile_scope!("read_utf16_string");
+     let mut units = Vec::new();
+     let mut offset_units = 0usize;
+     let mut buffer = [0u8; STRING_CHUNK_BYTES];
+@@ -198,7 +201,7 @@ where
+                 len: complete_units.saturating_mul(2),
+                 source,
+             })?;
+-        for pair in buffer[..complete_units * 2].chunks_exact(2) {
++        for pair in buffer[..complete_units * 2].as_chunks::<2>().0 {
+             let unit = u16::from_le_bytes([pair[0], pair[1]]);
+             if unit == 0 {
+                 return Ok(String::from_utf16_lossy(&units));
+@@ -314,7 +317,7 @@ mod tests {
+     fn utf16_string_later_chunk_failure_returns_complete_units() {
+         let mut read = |address: Address, buffer: &mut [u8]| {
+             if address.get() == BASE {
+-                for unit in buffer.chunks_exact_mut(2) {
++                for unit in buffer.as_chunks_mut::<2>().0 {
+                     unit.copy_from_slice(&u16::from(b'a').to_le_bytes());
+                 }
+                 Ok(())
+diff --git a/crates/memdiver-core/src/testing.rs b/crates/memdiver-core/src/testing.rs
+index 953f653..94d1a46 100644
+--- a/crates/memdiver-core/src/testing.rs
++++ b/crates/memdiver-core/src/testing.rs
+@@ -248,15 +248,15 @@ impl BufferMemory {
+                 len: 0,
+             });
+         }
+-        if let ReadFault::Short { completed } = kind {
+-            if completed >= length {
+-                return Err(Error::InvalidLength {
+-                    pid: self.pid,
+-                    operation: "BufferMemory::inject_read_fault",
+-                    address,
+-                    len: completed,
+-                });
+-            }
++        if let ReadFault::Short { completed } = kind
++            && completed >= length
++        {
++            return Err(Error::InvalidLength {
++                pid: self.pid,
++                operation: "BufferMemory::inject_read_fault",
++                address,
++                len: completed,
++            });
+         }
+         self.write_store().faults.push(Fault {
+             address,
+diff --git a/crates/memdiver-core/src/wine.rs b/crates/memdiver-core/src/wine.rs
+index d496eca..7ae0f07 100644
+--- a/crates/memdiver-core/src/wine.rs
++++ b/crates/memdiver-core/src/wine.rs
+@@ -19,6 +19,7 @@
+ //! Game-specific names are always a parameter; nothing here knows about
+ //! World of Warcraft.
+ 
++use crate::profile::profile_scope;
+ use std::path::{Path, PathBuf};
+ 
+ use crate::address::Address;
+@@ -214,20 +215,20 @@ pub fn classify(
+             start_time: None,
+         });
+     }
+-    if looks_like_wine(view.comm.as_deref(), view.exe.as_deref(), &view.cmdline) {
+-        if let Some((base, path)) = maps.and_then(|maps| mapped_image(maps, names)) {
+-            let name = path
+-                .file_name()
+-                .map(|name| name.to_string_lossy().into_owned())
+-                .unwrap_or_else(|| base_name(&path.to_string_lossy()).to_owned());
+-            return Some(WineImage {
+-                pid,
+-                name,
+-                path: Some(path),
+-                base: Some(Address::new(base)),
+-                start_time: None,
+-            });
+-        }
++    if looks_like_wine(view.comm.as_deref(), view.exe.as_deref(), &view.cmdline)
++        && let Some((base, path)) = maps.and_then(|maps| mapped_image(maps, names))
++    {
++        let name = path
++            .file_name()
++            .map(|name| name.to_string_lossy().into_owned())
++            .unwrap_or_else(|| base_name(&path.to_string_lossy()).to_owned());
++        return Some(WineImage {
++            pid,
++            name,
++            path: Some(path),
++            base: Some(Address::new(base)),
++            start_time: None,
++        });
+     }
+     None
+ }
+@@ -245,6 +246,7 @@ pub fn classify(
+ /// Returns [`Error::Unsupported`] on platforms without `/proc`, and the
+ /// classified I/O error when `/proc` cannot be read.
+ pub fn discover(names: &[String]) -> Result<Vec<WineImage>> {
++    profile_scope!("wine::discover");
+     #[cfg(target_os = "linux")]
+     {
+         linux::discover(names)
+diff --git a/crates/memdiver-image/Cargo.toml b/crates/memdiver-image/Cargo.toml
+index 0eaa7fe..b44d179 100644
+--- a/crates/memdiver-image/Cargo.toml
++++ b/crates/memdiver-image/Cargo.toml
+@@ -12,7 +12,14 @@ categories.workspace = true
+ readme = "../../README.md"
+ exclude = ["src/tests.rs"]
+ 
++[features]
++# Records `profiling` scopes around PE parsing. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
++
+ [dependencies]
++profiling = { workspace = true, optional = true }
+ thiserror.workspace = true
+ 
+ [lints]
+diff --git a/crates/memdiver-image/src/lib.rs b/crates/memdiver-image/src/lib.rs
+index 94d731c..d57d8c8 100644
+--- a/crates/memdiver-image/src/lib.rs
++++ b/crates/memdiver-image/src/lib.rs
+@@ -14,10 +14,13 @@
+ //! Export and import directories are decoded lazily and never assume that the
+ //! complete file is present.
+ 
++use crate::profile::profile_scope;
+ use std::fmt;
+ 
+ use thiserror::Error;
+ 
++mod profile;
++
+ /// Maximum number of sections accepted by the PE/COFF specification.
+ pub const MAX_SECTIONS: usize = 96;
+ 
+@@ -320,6 +323,7 @@ impl<'a> PeImage<'a> {
+     /// Returns a [`PeError`] when any required header is malformed, truncated,
+     /// inconsistent with the machine type, or outside the borrowed bytes.
+     pub fn parse_with_layout(data: &'a [u8], layout: ImageLayout) -> Result<Self> {
++        profile_scope!("PeImage::parse_with_layout");
+         if read_array::<2>(data, 0, "e_magic")? != *b"MZ" {
+             return Err(PeError::BadDosSignature);
+         }
+@@ -721,6 +725,7 @@ impl<'a> PeImage<'a> {
+     /// fully present, or when decoded item/string/allocation budgets are
+     /// exceeded.
+     pub fn exports(&self) -> Result<Vec<Export>> {
++        profile_scope!("PeImage::exports");
+         let Some(directory) = self.export_directory() else {
+             return Ok(Vec::new());
+         };
+@@ -918,6 +923,7 @@ impl<'a> PeImage<'a> {
+     /// outside the backing bytes, a required terminator is missing, or decoded
+     /// item/string/allocation budgets are exceeded.
+     pub fn imports(&self) -> Result<Vec<Import>> {
++        profile_scope!("PeImage::imports");
+         let Some(directory) = self.import_directory() else {
+             return Ok(Vec::new());
+         };
+diff --git a/crates/memdiver-image/src/profile.rs b/crates/memdiver-image/src/profile.rs
+new file mode 100644
+index 0000000..de6ba16
+--- /dev/null
++++ b/crates/memdiver-image/src/profile.rs
+@@ -0,0 +1,27 @@
++//! Optional profiling scopes.
++//!
++//! With the `profile-with-puffin` feature, [`profile_scope!`] expands to
++//! `profiling::scope!` (which records a puffin scope once the consumer calls
++//! `profiling::puffin::set_scopes_on(true)`). Without it the macro expands to
++//! nothing, so the default build carries neither the dependency nor any code.
++//!
++//! This crate performs no I/O and starts nothing: scopes sit only on the
++//! parsing entry points, so the cost of a large image parse shows up next to
++//! the file or memory read that produced its bytes.
++
++/// Opens a profiling scope that lasts until the end of the enclosing block.
++/// The name must be a string literal.
++#[cfg(feature = "profile-with-puffin")]
++macro_rules! profile_scope {
++    ($name:literal) => {
++        profiling::scope!($name);
++    };
++}
++
++/// Opens a profiling scope; compiled out without `profile-with-puffin`.
++#[cfg(not(feature = "profile-with-puffin"))]
++macro_rules! profile_scope {
++    ($name:literal) => {};
++}
++
++pub(crate) use profile_scope;
+diff --git a/crates/memdiver-integration-tests/Cargo.toml b/crates/memdiver-integration-tests/Cargo.toml
+index bebf019..f1d4edc 100644
+--- a/crates/memdiver-integration-tests/Cargo.toml
++++ b/crates/memdiver-integration-tests/Cargo.toml
+@@ -9,6 +9,10 @@ license.workspace = true
+ repository.workspace = true
+ publish = false
+ 
++[features]
++# Runs `tests/profiling.rs`: every layer's profiling scopes through the façade.
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin", "memdiver/profile-with-puffin"]
++
+ [[bin]]
+ name = "memdiver-fixture"
+ path = "src/bin/memdiver-fixture.rs"
+@@ -19,6 +23,9 @@ libc.workspace = true
+ [target.'cfg(windows)'.dependencies]
+ windows-sys.workspace = true
+ 
++[dependencies]
++profiling = { workspace = true, optional = true }
++
+ [dev-dependencies]
+ memdiver = { workspace = true, features = ["testing"] }
+ 
+diff --git a/crates/memdiver-integration-tests/tests/common/mod.rs b/crates/memdiver-integration-tests/tests/common/mod.rs
+index 31d112d..7d94f8c 100644
+--- a/crates/memdiver-integration-tests/tests/common/mod.rs
++++ b/crates/memdiver-integration-tests/tests/common/mod.rs
+@@ -451,7 +451,7 @@ fn abort_child(child: &mut Child, reader: JoinHandle<()>, message: String) -> !
+ 
+ fn decode_hex(encoded: &str) -> Vec<u8> {
+     assert!(
+-        encoded.len() % 2 == 0,
++        encoded.len().is_multiple_of(2),
+         "odd-length hex response {encoded:?}"
+     );
+     (0..encoded.len())
+diff --git a/crates/memdiver-integration-tests/tests/profiling.rs b/crates/memdiver-integration-tests/tests/profiling.rs
+new file mode 100644
+index 0000000..5552aab
+--- /dev/null
++++ b/crates/memdiver-integration-tests/tests/profiling.rs
+@@ -0,0 +1,208 @@
++//! Profiling scopes across the whole stack (`profile-with-puffin`).
++//!
++//! One test in its own binary: puffin's switch and frame sink are process-wide
++//! state, so this must not share a process with other tests. It drives the
++//! public API against the fixture child and checks that every layer
++//! (`memdiver-sys`, `memdiver-core`, `memdiver-image`, `memdiver-local`)
++//! recorded its scopes, and that nothing is recorded while puffin is off.
++#![cfg(feature = "profile-with-puffin")]
++#![allow(
++    missing_docs,
++    unreachable_pub,
++    reason = "integration-test crate: the shared harness in `common` is `pub` for its tests"
++)]
++
++mod common;
++
++use common::{Fixture, module_signature_text};
++use memdiver::local::LocalMemory;
++use memdiver::{
++    Address, Memory, Pattern, PointerWidth, Process, Protection, ScanOptions, allocate_local,
++    discover_wine_processes,
++};
++use profiling::puffin;
++
++/// Scopes expected from [`exercise`], by layer.
++const EXPECTED: &[&str] = &[
++    // memdiver-sys
++    "ProcessHandle::open_with",
++    "ProcessHandle::read",
++    "ProcessHandle::write",
++    "ProcessHandle::regions",
++    "ProcessHandle::regions_without_paths",
++    "ProcessHandle::modules",
++    "ProcessHandle::read_module_file",
++    // memdiver-core
++    "Process::open_with",
++    "Process::read_many",
++    "Process::write_many",
++    "Process::write_code",
++    "Process::find_pattern",
++    "Process::find_patterns",
++    "scan_chunk",
++    "Process::resolve_pointer_chain",
++    "Process::module_exports_of",
++    "read_c_string",
++    "allocate_local",
++    "wine::discover",
++    // memdiver-image
++    "PeImage::parse_with_layout",
++    // memdiver-local
++    "ProcessSelf::read",
++    "platform::query_region",
++];
++
++fn recorded(view: &puffin::GlobalFrameView, name: &str) -> bool {
++    view.lock()
++        .scope_collection()
++        .scopes_by_name()
++        .contains_key(name)
++}
++
++/// Index of the newest frame puffin delivered, if any.
++fn latest_frame(view: &puffin::GlobalFrameView) -> Option<u64> {
++    view.lock().latest_frame().map(|frame| frame.frame_index())
++}
++
++/// A scoped code write on the fixture's executable, non-writable code target
++/// that puts back the bytes already there (AGENTS.md testing rules). The page
++/// protection must be identical afterwards, with recording on or off.
++fn code_write(fixture: &mut Fixture) {
++    let (code, len) = fixture.code_target();
++    let process = &fixture.process;
++    let before = process
++        .region_at(code)
++        .expect("region query")
++        .expect("the code target is mapped");
++    assert!(
++        before.is_executable() && !before.is_writable(),
++        "the code target must start executable and non-writable"
++    );
++    let bytes = process.read_bytes(code, len).expect("read code");
++    process.write_code(code, &bytes).expect("write_code");
++    let after = process
++        .region_at(code)
++        .expect("region query")
++        .expect("the code target is still mapped");
++    assert_eq!(
++        before.protection(),
++        after.protection(),
++        "write_code changed the page protection"
++    );
++}
++
++/// Runs one operation from every instrumented layer against the fixture.
++fn exercise(fixture: &mut Fixture) {
++    code_write(fixture);
++    let process = &fixture.process;
++    let address = fixture.address;
++
++    // Opening.
++    Process::open(process.pid()).expect("open");
++
++    // Transfers.
++    let original = process.read_bytes(address, 64).expect("read");
++    process.write(address, &original).expect("write");
++    process
++        .read_many(&[(address, 8), (address, 16)])
++        .expect("read_many");
++    process
++        .write_many(&[(address, &original[..8])])
++        .expect("write_many");
++    process.read_c_string(address, 16).expect("read_c_string");
++
++    // Enumeration and navigation.
++    process.regions().expect("regions");
++    process.modules().expect("modules");
++    process
++        .resolve_pointer_chain(address, &[], PointerWidth::Bits64)
++        .expect("pointer chain");
++
++    // Scans.
++    let signature = Pattern::parse(&module_signature_text()).expect("signature pattern");
++    process
++        .find_pattern(&signature)
++        .expect("find_pattern")
++        .expect("signature is present");
++    let options = ScanOptions::new().with_max_results(1);
++    let buffer_start = Pattern::exact(&original[..16]);
++    process
++        .find_patterns(&buffer_start, &options)
++        .expect("find_patterns");
++
++    // Exports come from a module file: libc on Linux, ntdll on Windows.
++    let modules = process.modules().expect("modules");
++    let system = modules
++        .iter()
++        .find(|module| {
++            module.name().contains("libc") || module.name().eq_ignore_ascii_case("ntdll.dll")
++        })
++        .expect("system library module");
++    process
++        .module_exports(system.name())
++        .expect("module exports");
++
++    // Other layers.
++    let _ = memdiver::image::PeImage::parse(&[0_u8; 64]);
++    let _ = discover_wine_processes(&["memdiver-profile-test.exe".to_owned()]);
++    drop(allocate_local(4096, Protection::READ | Protection::WRITE).expect("allocate_local"));
++    let local = LocalMemory::process_self().expect("local memory");
++    let source = std::hint::black_box([3_u8; 8]);
++    let source_address = Address::new(source.as_ptr() as usize as u64);
++    let mut out = [0_u8; 8];
++    local.read(source_address, &mut out).expect("local read");
++    local.query(source_address).expect("local query");
++}
++
++#[test]
++fn every_layer_records_scopes_only_while_puffin_is_on() {
++    let view = puffin::GlobalFrameView::default();
++    let mut fixture = Fixture::spawn();
++
++    // Puffin defaults to off: the whole workload records nothing. Puffin drops
++    // empty frames, so having no frame at all proves it.
++    exercise(&mut fixture);
++    profiling::finish_frame!();
++    assert_eq!(latest_frame(&view), None, "a frame while puffin is off");
++    for name in EXPECTED {
++        assert!(
++            !recorded(&view, name),
++            "{name} recorded while puffin is off"
++        );
++    }
++
++    puffin::set_scopes_on(true);
++
++    // The scoped code write runs with its protection lock held, so only its
++    // outer `memdiver-core` scope may record: not the sys write inside it.
++    // Nothing has written with recording on yet, so the scope metadata is
++    // still empty of `ProcessHandle::write`.
++    code_write(&mut fixture);
++    profiling::finish_frame!();
++    assert!(recorded(&view, "Process::write_code"));
++    assert!(
++        !recorded(&view, "ProcessHandle::write"),
++        "a sys write scope ran inside the code write"
++    );
++
++    exercise(&mut fixture);
++    profiling::finish_frame!();
++    let recording = latest_frame(&view);
++    assert!(recording.is_some(), "no frame while puffin is on");
++
++    let missing: Vec<&&str> = EXPECTED
++        .iter()
++        .filter(|name| !recorded(&view, name))
++        .collect();
++    assert!(missing.is_empty(), "scopes were not recorded: {missing:?}");
++
++    // Turning puffin off again stops recording: no new frame appears.
++    puffin::set_scopes_on(false);
++    exercise(&mut fixture);
++    profiling::finish_frame!();
++    assert_eq!(
++        latest_frame(&view),
++        recording,
++        "recorded after set_scopes_on(false)"
++    );
++}
+diff --git a/crates/memdiver-local/Cargo.toml b/crates/memdiver-local/Cargo.toml
+index 7379626..5f160df 100644
+--- a/crates/memdiver-local/Cargo.toml
++++ b/crates/memdiver-local/Cargo.toml
+@@ -10,17 +10,38 @@ repository.workspace = true
+ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
++# Workspace-only: the benchmark and the puffin scope test are not part of the package.
++exclude = ["benches/", "tests/"]
++
++[features]
++# Records `profiling` scopes around the OS transfers, region queries and
++# direct copies, and enables the same feature in `memdiver-core` and
++# `memdiver-sys`. Scopes are compiled out unless this is enabled, and they stay
++# inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`).
++profile-with-puffin = [
++    "dep:profiling",
++    "profiling/profile-with-puffin",
++    "memdiver-core/profile-with-puffin",
++    "memdiver-sys/profile-with-puffin",
++]
+ 
+ [dependencies]
+ bytemuck.workspace = true
+ memdiver-core.workspace = true
+ memdiver-sys.workspace = true
++profiling = { workspace = true, optional = true }
+ 
+ [target.'cfg(windows)'.dependencies]
+ windows-sys.workspace = true
+ 
+ [dev-dependencies]
++criterion.workspace = true
+ memdiver-core = { workspace = true, features = ["testing"] }
+ 
++[[bench]]
++name = "local_reads"
++harness = false
++
+ [lints]
+ workspace = true
+diff --git a/crates/memdiver-local/benches/local_reads.rs b/crates/memdiver-local/benches/local_reads.rs
+new file mode 100644
+index 0000000..05562f5
+--- /dev/null
++++ b/crates/memdiver-local/benches/local_reads.rs
+@@ -0,0 +1,303 @@
++//! Benchmarks for the in-process read, query and write paths.
++//!
++//! Run through the `Justfile` recipes (`just bench-local`,
++//! `just bench-local-puffin`, `just bench-local-puffin-on`). The same source
++//! measures three configurations so the cost of the optional instrumentation
++//! can be compared:
++//!
++//! * no feature: the scopes are compiled out,
++//! * `profile-with-puffin`: scopes are compiled in but puffin is switched off
++//!   at run time (the cost a consumer pays for merely linking the feature),
++//! * `profile-with-puffin` with `MEMDIVER_BENCH_PUFFIN_SCOPES=1`: puffin
++//!   records every scope, and a background thread ends a frame every 16 ms so
++//!   the recorded data is released like it would be in a game loop.
++
++#![allow(
++    missing_docs,
++    reason = "`criterion_group!` generates an undocumented public function"
++)]
++
++use std::hint::black_box;
++use std::time::Duration;
++
++use criterion::{BenchmarkId, Criterion, Throughput, criterion_group};
++use memdiver_core::{Address, Allocation, Memory, Protection, allocate_local};
++use memdiver_local::{LocalMemory, SnapshotMemory, read_u32, read_u64};
++
++/// Read sizes: a field, a small struct and a page.
++const SIZES: [usize; 3] = [8, 64, 4096];
++/// Size of the buffer the benchmarks read from and write to.
++const BUFFER_LEN: usize = 64 * 1024;
++
++/// An owned, page-aligned mapping filled with a deterministic pattern. It is
++/// written through the OS and never borrowed as a Rust slice, so the benchmark
++/// writes touch memory nothing else references.
++fn source_buffer() -> Allocation<'static> {
++    let allocation = allocate_local(BUFFER_LEN, Protection::READ | Protection::WRITE)
++        .expect("allocate the benchmark buffer");
++    let pattern: Vec<u8> = (0..BUFFER_LEN).map(|index| (index % 251) as u8).collect();
++    LocalMemory::process_self()
++        .expect("open /proc/self/mem")
++        .write(allocation.base(), &pattern)
++        .expect("fill the benchmark buffer");
++    allocation
++}
++
++fn address_of(buffer: &Allocation<'_>) -> Address {
++    buffer.base()
++}
++
++fn bench_process_self(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::process_self().expect("open /proc/self/mem");
++    let mut group = criterion.benchmark_group("read/process_self");
++    for size in SIZES {
++        group.throughput(Throughput::Bytes(size as u64));
++        group.bench_with_input(BenchmarkId::from_parameter(size), &size, |bench, &size| {
++            let mut out = vec![0_u8; size];
++            bench.iter(|| {
++                memory
++                    .read(black_box(address), black_box(&mut out))
++                    .expect("read");
++            });
++        });
++    }
++    group.finish();
++}
++
++fn bench_direct_warm(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::direct(None).expect("direct memory");
++    memory.bind_current_thread();
++    let mut group = criterion.benchmark_group("read/direct_warm");
++    for size in SIZES {
++        group.throughput(Throughput::Bytes(size as u64));
++        group.bench_with_input(BenchmarkId::from_parameter(size), &size, |bench, &size| {
++            let mut out = vec![0_u8; size];
++            memory.read(address, &mut out).expect("warm the cache");
++            bench.iter(|| {
++                memory
++                    .read(black_box(address), black_box(&mut out))
++                    .expect("read");
++            });
++        });
++    }
++    group.finish();
++}
++
++fn bench_direct_session(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::direct(None).expect("direct memory");
++    memory.bind_current_thread();
++    let mut group = criterion.benchmark_group("read/direct_session");
++    for size in SIZES {
++        group.throughput(Throughput::Bytes(size as u64));
++        group.bench_with_input(BenchmarkId::from_parameter(size), &size, |bench, &size| {
++            let mut out = vec![0_u8; size];
++            let session = memory.session().expect("session on the bound thread");
++            session.read_into(address, &mut out).expect("warm");
++            bench.iter(|| {
++                session
++                    .read_into(black_box(address), black_box(&mut out))
++                    .expect("read");
++            });
++        });
++    }
++    group.finish();
++}
++
++/// One snapshot batch: the cache is dropped and then the first read pays the
++/// region query, like the first read after game code ran.
++fn bench_direct_cold(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::direct(None).expect("direct memory");
++    memory.bind_current_thread();
++    let mut group = criterion.benchmark_group("read/direct_cold");
++    group.throughput(Throughput::Bytes(64));
++    group.bench_function("64", |bench| {
++        let mut out = [0_u8; 64];
++        bench.iter(|| {
++            memory.invalidate();
++            memory
++                .read(black_box(address), black_box(&mut out))
++                .expect("read");
++        });
++    });
++    group.finish();
++}
++
++/// Reads whose region survives `invalidate` because the caller declared the
++/// containing mapping as lasting.
++fn bench_direct_lasting(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let probe = LocalMemory::process_self().expect("open /proc/self/mem");
++    let region = probe
++        .query(address)
++        .expect("query")
++        .expect("the buffer is mapped");
++    let memory = LocalMemory::direct(Some((region.base(), region.size()))).expect("direct memory");
++    memory.bind_current_thread();
++    let mut group = criterion.benchmark_group("read/direct_lasting");
++    group.throughput(Throughput::Bytes(64));
++    group.bench_function("64", |bench| {
++        let mut out = [0_u8; 64];
++        memory.read(address, &mut out).expect("warm the cache");
++        bench.iter(|| {
++            memory.invalidate();
++            memory
++                .read(black_box(address), black_box(&mut out))
++                .expect("read");
++        });
++    });
++    group.finish();
++}
++
++/// The typed snapshot helpers an object-manager walk is made of.
++fn bench_snapshot_fields(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::direct(None).expect("direct memory");
++    memory.bind_current_thread();
++    let session = memory.session().expect("session on the bound thread");
++    read_u32(&session, address).expect("warm");
++    let mut group = criterion.benchmark_group("snapshot");
++    group.bench_function("read_u32", |bench| {
++        bench.iter(|| read_u32(&session, black_box(address)).expect("read"));
++    });
++    group.bench_function("read_u64", |bench| {
++        bench.iter(|| read_u64(&session, black_box(address)).expect("read"));
++    });
++    group.bench_function("walk_256_u32", |bench| {
++        bench.iter(|| {
++            let mut sum = 0_u32;
++            for index in 0..256_u64 {
++                sum = sum.wrapping_add(
++                    read_u32(&session, Address::new(address.get() + index * 4)).expect("read"),
++                );
++            }
++            sum
++        });
++    });
++    group.finish();
++}
++
++fn bench_queries(criterion: &mut Criterion) {
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::process_self().expect("open /proc/self/mem");
++    let mut group = criterion.benchmark_group("region");
++    group.bench_function("query", |bench| {
++        bench.iter(|| memory.query(black_box(address)).expect("query"));
++    });
++    group.bench_function("regions", |bench| {
++        bench.iter(|| memory.regions().expect("regions"));
++    });
++    group.finish();
++}
++
++fn bench_writes(criterion: &mut Criterion) {
++    // Written through the OS, never through a Rust reference; the buffer only
++    // has to stay alive until the group is finished.
++    let buffer = source_buffer();
++    let address = address_of(&buffer);
++    let memory = LocalMemory::process_self().expect("open /proc/self/mem");
++    let mut group = criterion.benchmark_group("write");
++    group.throughput(Throughput::Bytes(8));
++    group.bench_function("process_self_8", |bench| {
++        let bytes = [0xAB_u8; 8];
++        bench.iter(|| {
++            memory
++                .write(black_box(address), black_box(&bytes))
++                .expect("write");
++        });
++    });
++    // Scoped code write. On Linux it is a `/proc/self/mem` write that skips
++    // protection; it reopens the descriptor on every call.
++    group.bench_function("write_code_8", |bench| {
++        let bytes = [0xCD_u8; 8];
++        bench.iter(|| {
++            memory
++                .write_code(black_box(address), black_box(&bytes))
++                .expect("write_code");
++        });
++    });
++    group.finish();
++    black_box(&buffer);
++}
++
++criterion_group! {
++    name = benches;
++    config = Criterion::default()
++        .warm_up_time(Duration::from_secs(1))
++        .measurement_time(Duration::from_secs(2));
++    targets =
++        bench_process_self,
++        bench_direct_warm,
++        bench_direct_session,
++        bench_direct_cold,
++        bench_direct_lasting,
++        bench_snapshot_fields,
++        bench_queries,
++        bench_writes,
++}
++
++/// Ends a puffin frame every 16 ms until dropped, so recorded scopes are
++/// released the way a frame loop releases them.
++#[cfg(feature = "profile-with-puffin")]
++struct FrameTicker {
++    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
++    handle: Option<std::thread::JoinHandle<()>>,
++}
++
++#[cfg(feature = "profile-with-puffin")]
++impl FrameTicker {
++    fn start() -> Self {
++        use std::sync::Arc;
++        use std::sync::atomic::{AtomicBool, Ordering};
++
++        let stop = Arc::new(AtomicBool::new(false));
++        let flag = Arc::clone(&stop);
++        let handle = std::thread::spawn(move || {
++            while !flag.load(Ordering::Relaxed) {
++                std::thread::sleep(Duration::from_millis(16));
++                profiling::finish_frame!();
++            }
++        });
++        Self {
++            stop,
++            handle: Some(handle),
++        }
++    }
++}
++
++#[cfg(feature = "profile-with-puffin")]
++impl Drop for FrameTicker {
++    fn drop(&mut self) {
++        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
++        if let Some(handle) = self.handle.take() {
++            let _ = handle.join();
++        }
++    }
++}
++
++fn main() {
++    #[cfg(feature = "profile-with-puffin")]
++    let _ticker = if std::env::var_os("MEMDIVER_BENCH_PUFFIN_SCOPES").is_some_and(|v| v == "1") {
++        profiling::puffin::set_scopes_on(true);
++        eprintln!("puffin scopes: on");
++        Some(FrameTicker::start())
++    } else {
++        eprintln!("puffin scopes: compiled in, off at run time");
++        None
++    };
++    #[cfg(not(feature = "profile-with-puffin"))]
++    eprintln!("puffin scopes: compiled out");
++
++    benches();
++    Criterion::default().configure_from_args().final_summary();
++}
+diff --git a/crates/memdiver-local/src/guarded_copy.rs b/crates/memdiver-local/src/guarded_copy.rs
+index 633f167..1473815 100644
+--- a/crates/memdiver-local/src/guarded_copy.rs
++++ b/crates/memdiver-local/src/guarded_copy.rs
+@@ -152,10 +152,11 @@ unsafe extern "system" fn on_fault(pointers: *mut EXCEPTION_POINTERS) -> i32 {
+     if code == STATUS_SINGLE_STEP || code == STATUS_BREAKPOINT {
+         return EXCEPTION_CONTINUE_SEARCH;
+     }
+-    if code == STATUS_GUARD_PAGE_VIOLATION && record.NumberParameters >= 2 {
+-        if let Some(address) = record.ExceptionInformation.get(1) {
+-            restore_guard(*address);
+-        }
++    if code == STATUS_GUARD_PAGE_VIOLATION
++        && record.NumberParameters >= 2
++        && let Some(address) = record.ExceptionInformation.get(1)
++    {
++        restore_guard(*address);
+     }
+     context.Eip = memdiver_local_guarded_copy_fault as *const () as usize as u32;
+     EXCEPTION_CONTINUE_EXECUTION
+diff --git a/crates/memdiver-local/src/lib.rs b/crates/memdiver-local/src/lib.rs
+index 0baa29c..5270211 100644
+--- a/crates/memdiver-local/src/lib.rs
++++ b/crates/memdiver-local/src/lib.rs
+@@ -23,6 +23,7 @@
+ 
+ mod local;
+ mod platform;
++mod profile;
+ pub mod raw;
+ mod region_cache;
+ 
+diff --git a/crates/memdiver-local/src/local.rs b/crates/memdiver-local/src/local.rs
+index cac472b..92daf8f 100644
+--- a/crates/memdiver-local/src/local.rs
++++ b/crates/memdiver-local/src/local.rs
+@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
+ use memdiver_core::{Address, Error, Memory, Region, Result};
+ 
+ use crate::platform::{self, ProcessSelf};
++use crate::profile::profile_scope;
+ use crate::region_cache::{ReadFault, RegionCache, SnapshotMemory};
+ 
+ /// Which validated copy strategy a [`LocalMemory`] uses for reads.
+@@ -75,6 +76,9 @@ impl DirectMemory {
+     /// check.
+     fn copy_checked(&self, address: Address, out: &mut [u8]) -> std::result::Result<(), ReadFault> {
+         preflight(address, out)?;
++        // After the preflight so zero-length reads, which touch nothing,
++        // record nothing.
++        profile_scope!("DirectMemory::copy_checked");
+         if self.guarded {
+             return copy_guarded(address, out);
+         }
+@@ -118,7 +122,7 @@ fn preflight(address: Address, out: &[u8]) -> std::result::Result<(), ReadFault>
+ }
+ 
+ fn cache_query(address: u64) -> Option<crate::region_cache::Region> {
+-    let region = platform::query_region(Address::new(address))?;
++    let region = platform::query_region_unprofiled(Address::new(address))?;
+     let readable = region.protection().is_readable() && !region.protection().is_guarded();
+     Some(crate::region_cache::Region {
+         start: region.base().get(),
+diff --git a/crates/memdiver-local/src/platform.rs b/crates/memdiver-local/src/platform.rs
+index d4fe7dd..8fe32e5 100644
+--- a/crates/memdiver-local/src/platform.rs
++++ b/crates/memdiver-local/src/platform.rs
+@@ -12,6 +12,8 @@ use std::ptr;
+ 
+ use memdiver_core::{Address, Error, Protection, Region, RegionKind, Result};
+ 
++use crate::profile::profile_scope;
++
+ #[cfg(target_os = "linux")]
+ #[derive(Debug)]
+ pub(crate) struct ProcessSelf {
+@@ -47,6 +49,7 @@ impl ProcessSelf {
+         if out.is_empty() {
+             return Ok(());
+         }
++        profile_scope!("ProcessSelf::read");
+         let offset = file_offset(address, out.len())?;
+         let mut read = 0;
+         while read < out.len() {
+@@ -88,6 +91,7 @@ impl ProcessSelf {
+         if bytes.is_empty() {
+             return Ok(());
+         }
++        profile_scope!("ProcessSelf::write");
+         let offset = file_offset(address, bytes.len())?;
+         let mut written = 0;
+         while written < bytes.len() {
+@@ -164,6 +168,7 @@ impl ProcessSelf {
+         if out.is_empty() {
+             return Ok(());
+         }
++        profile_scope!("ProcessSelf::read");
+         let source = local_pointer(address, out.len())?;
+         let mut copied = 0;
+         // SAFETY: `GetCurrentProcess` returns a pseudo-handle. `out` is valid
+@@ -210,6 +215,17 @@ impl ProcessSelf {
+     }
+ 
+     pub(crate) fn write(&self, address: Address, bytes: &[u8]) -> Result<()> {
++        if bytes.is_empty() {
++            return Ok(());
++        }
++        profile_scope!("ProcessSelf::write");
++        self.write_unprofiled(address, bytes)
++    }
++
++    /// [`ProcessSelf::write`] without a profiling scope, for the window in
++    /// which `write_code_current` has pages writable: no profiler callback
++    /// may run (or unwind) between the protection change and its restoration.
++    pub(crate) fn write_unprofiled(&self, address: Address, bytes: &[u8]) -> Result<()> {
+         if bytes.is_empty() {
+             return Ok(());
+         }
+@@ -346,6 +362,14 @@ fn local_pointer(address: Address, len: usize) -> Result<*const c_void> {
+ 
+ /// Returns the committed local region containing `address`.
+ pub(crate) fn query_region(address: Address) -> Option<Region> {
++    profile_scope!("platform::query_region");
++    query_region_unprofiled(address)
++}
++
++/// [`query_region`] without a profiling scope. The direct-read region cache
++/// calls this on a miss so that reads through a `DirectSession` never record
++/// a scope, even when they have to query the operating system.
++pub(crate) fn query_region_unprofiled(address: Address) -> Option<Region> {
+     #[cfg(target_os = "linux")]
+     {
+         query_region_linux(address)
+@@ -526,6 +550,7 @@ fn windows_protection(
+ 
+ /// Enumerates committed local regions in ascending address order.
+ pub(crate) fn enumerate_regions() -> Result<Vec<Region>> {
++    profile_scope!("platform::enumerate_regions");
+     #[cfg(target_os = "linux")]
+     {
+         enumerate_regions_linux()
+@@ -618,18 +643,18 @@ fn enumerate_regions_windows() -> Result<Vec<Region>> {
+ /// for the duration of the call.
+ pub(crate) unsafe fn copy_volatile(source: usize, out: &mut [u8]) {
+     let mut offset = 0;
+-    if source % std::mem::align_of::<u32>() == 0 {
+-        let mut chunks = out.chunks_exact_mut(4);
+-        for chunk in &mut chunks {
++    if source.is_multiple_of(std::mem::align_of::<u32>()) {
++        let (chunks, remainder) = out.as_chunks_mut::<4>();
++        for chunk in chunks {
+             // SAFETY: the caller guarantees four readable bytes at
+             // `source + offset`, which is 4-aligned because `source` is and
+             // `offset` advances in steps of four.
+             let value =
+                 unsafe { ptr::read_volatile(ptr::with_exposed_provenance::<u32>(source + offset)) };
+-            chunk.copy_from_slice(&value.to_ne_bytes());
++            *chunk = value.to_ne_bytes();
+             offset += 4;
+         }
+-        for byte in chunks.into_remainder() {
++        for byte in remainder {
+             // SAFETY: the caller guarantees a readable byte at `source + offset`.
+             *byte =
+                 unsafe { ptr::read_volatile(ptr::with_exposed_provenance::<u8>(source + offset)) };
+@@ -693,6 +718,7 @@ pub(crate) fn write_code_current(address: Address, bytes: &[u8]) -> Result<()> {
+     if bytes.is_empty() {
+         return Ok(());
+     }
++    profile_scope!("platform::write_code_current");
+     let pid = std::process::id();
+     #[cfg(target_os = "linux")]
+     {
+@@ -702,7 +728,7 @@ pub(crate) fn write_code_current(address: Address, bytes: &[u8]) -> Result<()> {
+     #[cfg(windows)]
+     {
+         let guard = WritableGuard::new(address, bytes.len())?;
+-        let write_result = ProcessSelf::current()?.write(address, bytes);
++        let write_result = ProcessSelf::current()?.write_unprofiled(address, bytes);
+         let restore_result = guard.restore();
+         combine_write_and_restore(pid, address, bytes.len(), write_result, restore_result)
+     }
+diff --git a/crates/memdiver-local/src/profile.rs b/crates/memdiver-local/src/profile.rs
+new file mode 100644
+index 0000000..fb2b0e7
+--- /dev/null
++++ b/crates/memdiver-local/src/profile.rs
+@@ -0,0 +1,30 @@
++//! Optional profiling scopes.
++//!
++//! With the `profile-with-puffin` feature, [`profile_scope!`] expands to
++//! `profiling::scope!` (which records a puffin scope once the consumer calls
++//! `profiling::puffin::set_scopes_on(true)`). Without it the macro expands to
++//! nothing, so the default build carries neither the dependency nor any code.
++//!
++//! The library never enables puffin, never ends a frame and never starts a
++//! server; those belong to the consumer (memdiver invariant 17). Scopes sit
++//! on the OS transfers, region queries and `LocalMemory` direct copies.
++//! Reads through a [`crate::DirectSession`] are deliberately not
++//! instrumented: they take a few nanoseconds, so a scope would cost more than
++//! the work it measures and flood a frame with one entry per field.
++
++/// Opens a profiling scope that lasts until the end of the enclosing block.
++/// The name must be a string literal.
++#[cfg(feature = "profile-with-puffin")]
++macro_rules! profile_scope {
++    ($name:literal) => {
++        profiling::scope!($name);
++    };
++}
++
++/// Opens a profiling scope; compiled out without `profile-with-puffin`.
++#[cfg(not(feature = "profile-with-puffin"))]
++macro_rules! profile_scope {
++    ($name:literal) => {};
++}
++
++pub(crate) use profile_scope;
+diff --git a/crates/memdiver-local/src/region_cache.rs b/crates/memdiver-local/src/region_cache.rs
+index 40de8b1..65761fb 100644
+--- a/crates/memdiver-local/src/region_cache.rs
++++ b/crates/memdiver-local/src/region_cache.rs
+@@ -276,11 +276,10 @@ impl RegionCache {
+             if let Some((_, region_end)) = position
+                 .checked_sub(1)
+                 .and_then(|index| self.regions.get(index))
++                && *region_end > cursor
+             {
+-                if *region_end > cursor {
+-                    cursor = *region_end;
+-                    continue;
+-                }
++                cursor = *region_end;
++                continue;
+             }
+             self.queries += 1;
+             let Some(region) = query(cursor) else {
+@@ -309,12 +308,11 @@ impl RegionCache {
+             }
+             self.regions
+                 .splice(position..last, [(region.start, region.end)]);
+-            if let Some(previous) = position.checked_sub(1) {
+-                if let Some((_, previous_end)) = self.regions.get_mut(previous) {
+-                    if *previous_end > region.start {
+-                        *previous_end = region.start;
+-                    }
+-                }
++            if let Some(previous) = position.checked_sub(1)
++                && let Some((_, previous_end)) = self.regions.get_mut(previous)
++                && *previous_end > region.start
++            {
++                *previous_end = region.start;
+             }
+             cursor = region.end;
+         }
+diff --git a/crates/memdiver-local/tests/puffin_scopes.rs b/crates/memdiver-local/tests/puffin_scopes.rs
+new file mode 100644
+index 0000000..dbbbc11
+--- /dev/null
++++ b/crates/memdiver-local/tests/puffin_scopes.rs
+@@ -0,0 +1,111 @@
++//! The optional profiling scopes are recorded, and only when puffin is on.
++//!
++//! This is a separate test binary with a single test because puffin's switch
++//! and frame sink are process-wide state: a unit test sharing the process
++//! with other tests would see their scopes too.
++
++#![cfg(feature = "profile-with-puffin")]
++
++use memdiver_core::{Memory, Protection, allocate_local};
++use memdiver_local::{LocalMemory, SnapshotMemory};
++use profiling::puffin;
++
++fn recorded(view: &puffin::GlobalFrameView, name: &str) -> bool {
++    view.lock()
++        .scope_collection()
++        .scopes_by_name()
++        .contains_key(name)
++}
++
++/// Index of the newest frame puffin delivered, if any. Puffin drops empty
++/// frames, so an unchanged index proves nothing was recorded since.
++fn latest_frame(view: &puffin::GlobalFrameView) -> Option<u64> {
++    view.lock().latest_frame().map(|frame| frame.frame_index())
++}
++
++#[test]
++fn scopes_are_recorded_only_while_puffin_is_on() {
++    let view = puffin::GlobalFrameView::default();
++    // An owned mapping: the writes below go to memory nothing else borrows.
++    // Allocated while puffin is off, because `allocate_local` has a scope too.
++    let target = allocate_local(4096, Protection::READ | Protection::WRITE).expect("allocate");
++    let address = target.base();
++    let mut out = [0_u8; 64];
++
++    let process_self = LocalMemory::process_self().expect("open /proc/self/mem");
++    let direct = LocalMemory::direct(None).expect("direct memory");
++    direct.bind_current_thread();
++
++    // Puffin defaults to off: running every instrumented path records nothing.
++    process_self.read(address, &mut out).expect("read");
++    process_self.write(address, &[]).expect("empty write");
++    process_self.query(address).expect("query");
++    process_self.regions().expect("regions");
++    direct.read(address, &mut out).expect("direct read");
++    profiling::finish_frame!();
++    assert_eq!(latest_frame(&view), None, "a frame while puffin is off");
++    for name in [
++        "ProcessSelf::read",
++        "platform::query_region",
++        "platform::enumerate_regions",
++        "DirectMemory::copy_checked",
++    ] {
++        assert!(
++            !recorded(&view, name),
++            "{name} recorded while puffin is off"
++        );
++    }
++
++    puffin::set_scopes_on(true);
++
++    // Zero-length operations are no-ops and must not open a scope.
++    process_self.read(address, &mut []).expect("empty read");
++    direct.read(address, &mut []).expect("empty direct read");
++    profiling::finish_frame!();
++    assert_eq!(latest_frame(&view), None, "a zero-length read recorded");
++
++    // Reads through a session are never instrumented, whether the region is
++    // cached or has to be queried from the operating system.
++    direct.invalidate();
++    {
++        let session = direct.session().expect("session on the bound thread");
++        session
++            .read_into(address, &mut out)
++            .expect("cold session read");
++        session
++            .read_into(address, &mut out)
++            .expect("warm session read");
++    }
++    profiling::finish_frame!();
++    assert_eq!(latest_frame(&view), None, "a session read recorded a scope");
++
++    process_self.read(address, &mut out).expect("read");
++    process_self.write(address, &[7]).expect("write");
++    process_self.query(address).expect("query");
++    process_self.regions().expect("regions");
++    direct.invalidate();
++    direct.read(address, &mut out).expect("direct read");
++    profiling::finish_frame!();
++    let recording = latest_frame(&view);
++    assert!(recording.is_some(), "no frame while puffin is on");
++    for name in [
++        "ProcessSelf::read",
++        "ProcessSelf::write",
++        "platform::query_region",
++        "platform::enumerate_regions",
++        "DirectMemory::copy_checked",
++    ] {
++        assert!(recorded(&view, name), "{name} was not recorded");
++    }
++
++    // Turning puffin off again stops recording.
++    puffin::set_scopes_on(false);
++    process_self.read(address, &mut out).expect("read");
++    direct.read(address, &mut out).expect("direct read");
++    profiling::finish_frame!();
++    assert_eq!(
++        latest_frame(&view),
++        recording,
++        "recorded after set_scopes_on(false)"
++    );
++}
+diff --git a/crates/memdiver-sys/Cargo.toml b/crates/memdiver-sys/Cargo.toml
+index a44305f..c5a505d 100644
+--- a/crates/memdiver-sys/Cargo.toml
++++ b/crates/memdiver-sys/Cargo.toml
+@@ -11,8 +11,15 @@ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+ 
++[features]
++# Records `profiling` scopes around operating-system operations. Scopes are compiled out unless this is
++# enabled, and they stay inert at run time until the consumer turns puffin on
++# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
++profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
++
+ [dependencies]
+ bitflags.workspace = true
++profiling = { workspace = true, optional = true }
+ 
+ [target.'cfg(target_os = "linux")'.dependencies]
+ libc.workspace = true
+diff --git a/crates/memdiver-sys/src/lib.rs b/crates/memdiver-sys/src/lib.rs
+index e3232d1..cf41b69 100644
+--- a/crates/memdiver-sys/src/lib.rs
++++ b/crates/memdiver-sys/src/lib.rs
+@@ -52,6 +52,7 @@ pub const MAX_MODULE_FILE_SIZE: u64 = 1024 * 1024 * 1024;
+ #[cfg(target_os = "linux")]
+ mod linux;
+ mod maps;
++mod profile;
+ #[cfg(target_os = "linux")]
+ pub use linux::{
+     ProcessHandle, allocate_local_at, allocation_granularity, application_range,
+diff --git a/crates/memdiver-sys/src/linux.rs b/crates/memdiver-sys/src/linux.rs
+index 7979bf9..4f9b3a0 100644
+--- a/crates/memdiver-sys/src/linux.rs
++++ b/crates/memdiver-sys/src/linux.rs
+@@ -14,6 +14,7 @@
+ //! but installs a new address space; the pinned descriptor then returns zero
+ //! bytes and reads report [`ErrorKind::AddressSpaceReplaced`].
+ 
++use crate::profile::profile_scope;
+ use std::collections::{HashMap, HashSet};
+ use std::ffi::{CStr, CString, OsString};
+ use std::fmt;
+@@ -87,6 +88,7 @@ impl ProcessHandle {
+     /// reused during open, and [`ErrorKind::MalformedData`] when procfs data
+     /// cannot be parsed.
+     pub fn open_with(pid: u32, writable: bool) -> Result<Self, Error> {
++        profile_scope!("ProcessHandle::open_with");
+         let proc_dir = File::open(format!("/proc/{pid}")).map_err(io_error)?;
+ 
+         // Read the identity before and after opening the memory file. If the
+@@ -191,6 +193,7 @@ impl ProcessHandle {
+         if buffer.is_empty() {
+             return Ok(0);
+         }
++        profile_scope!("ProcessHandle::read");
+         let offset = procfs_offset(address, buffer.len())?;
+         let transferred = pread(&self.mem, buffer, offset).map_err(mem_io_error)?;
+         if transferred == 0 {
+@@ -212,6 +215,14 @@ impl ProcessHandle {
+         if buffer.is_empty() {
+             return Ok(0);
+         }
++        profile_scope!("ProcessHandle::write");
++        self.write_unprofiled(address, buffer)
++    }
++
++    /// [`ProcessHandle::write`] without a profiling scope, for `write_code`,
++    /// which `Process::write_code` calls with its protection lock held: no
++    /// profiler callback may run inside that lock.
++    fn write_unprofiled(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
+         let offset = procfs_offset(address, buffer.len())?;
+         let transferred = pwrite(&self.mem, buffer, offset).map_err(mem_io_error)?;
+         if transferred == 0 {
+@@ -240,7 +251,7 @@ impl ProcessHandle {
+         if buffer.is_empty() {
+             return Ok(0);
+         }
+-        self.write(address, buffer)
++        self.write_unprofiled(address, buffer)
+             .map_err(|source| CodeWriteError::Failed(CodeWriteFailure::Write(Box::new(source))))
+     }
+ 
+@@ -312,6 +323,7 @@ impl ProcessHandle {
+     /// Returns an error when the process exited, PID reuse is detected, or
+     /// `/proc/<pid>/maps` cannot be read or parsed.
+     pub fn regions(&self) -> Result<Vec<RawRegion>, Error> {
++        profile_scope!("ProcessHandle::regions");
+         Ok(self
+             .maps_snapshot(true)?
+             .into_iter()
+@@ -329,6 +341,7 @@ impl ProcessHandle {
+     ///
+     /// Returns the same errors as [`ProcessHandle::regions`].
+     pub fn regions_without_paths(&self) -> Result<Vec<RawRegion>, Error> {
++        profile_scope!("ProcessHandle::regions_without_paths");
+         Ok(self
+             .maps_snapshot(false)?
+             .into_iter()
+@@ -361,6 +374,7 @@ impl ProcessHandle {
+     /// Returns an error when the process exited, PID reuse is detected, or
+     /// `/proc/<pid>/maps` cannot be read or parsed.
+     pub fn modules(&self) -> Result<Vec<RawModule>, Error> {
++        profile_scope!("ProcessHandle::modules");
+         Ok(modules_from_entries(&self.maps_snapshot(true)?))
+     }
+ 
+@@ -383,6 +397,7 @@ impl ProcessHandle {
+     /// mapped. Operating-system errors from opening or reading the file are
+     /// preserved.
+     pub fn read_module_file(&self, base: u64, path: &Path) -> Result<Vec<u8>, Error> {
++        profile_scope!("ProcessHandle::read_module_file");
+         let entries = self.maps_snapshot(true)?;
+ 
+         let entry = entries
+@@ -529,6 +544,7 @@ impl ProcessHandle {
+ ///
+ /// Returns an error when `/proc` itself cannot be read.
+ pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
++    profile_scope!("processes");
+     let entries = std::fs::read_dir("/proc").map_err(io_error)?;
+     let mut processes = Vec::new();
+     for entry in entries {
+@@ -807,9 +823,9 @@ fn poll_pidfd(fd: RawFd, timeout: Option<Duration>) -> Result<bool, Error> {
+ }
+ 
+ fn poll_timeout_millis(remaining: Duration) -> libc::c_int {
+-    let millis = remaining
+-        .as_millis()
+-        .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0));
++    let millis = remaining.as_millis().saturating_add(u128::from(
++        !remaining.subsec_nanos().is_multiple_of(1_000_000),
++    ));
+     millis.min(libc::c_int::MAX as u128) as libc::c_int
+ }
+ 
+@@ -907,16 +923,16 @@ pub fn allocate_local_at(
+         return Err(io_error(error));
+     }
+     let base = base as usize as u64;
+-    if let Some(hint) = hint {
+-        if base != hint {
+-            // Kernels that ignore `MAP_FIXED_NOREPLACE` place the mapping
+-            // elsewhere; that is not the exact claim the caller asked for.
+-            // Release it and report the hint as unavailable.
+-            // SAFETY: this mapping was just returned by the `mmap` above and
+-            // is released exactly once here.
+-            unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
+-            return Ok(None);
+-        }
++    if let Some(hint) = hint
++        && base != hint
++    {
++        // Kernels that ignore `MAP_FIXED_NOREPLACE` place the mapping
++        // elsewhere; that is not the exact claim the caller asked for.
++        // Release it and report the hint as unavailable.
++        // SAFETY: this mapping was just returned by the `mmap` above and
++        // is released exactly once here.
++        unsafe { libc::munmap(base as usize as *mut libc::c_void, size) };
++        return Ok(None);
+     }
+     Ok(Some(base))
+ }
+@@ -990,6 +1006,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
+ ///
+ /// Returns [`ErrorKind::Other`] when `/proc/self/maps` cannot be read.
+ pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
++    profile_scope!("local_regions");
+     let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
+     let mut regions = Vec::new();
+     for line in maps.split(|byte| *byte == b'\n') {
+diff --git a/crates/memdiver-sys/src/profile.rs b/crates/memdiver-sys/src/profile.rs
+new file mode 100644
+index 0000000..a979874
+--- /dev/null
++++ b/crates/memdiver-sys/src/profile.rs
+@@ -0,0 +1,39 @@
++//! Optional profiling scopes.
++//!
++//! With the `profile-with-puffin` feature, [`profile_scope!`] expands to
++//! `profiling::scope!` (which records a puffin scope once the consumer calls
++//! `profiling::puffin::set_scopes_on(true)`). Without it the macro expands to
++//! nothing, so the default build carries neither the dependency nor any code.
++//!
++//! The library never enables puffin, never ends a frame and never starts a
++//! server; those belong to the consumer (memdiver invariant 17). This crate
++//! opens one scope per operating-system operation: memory transfers, region
++//! and module enumeration and process opening. Zero-length transfers, which
++//! never reach the OS, record nothing.
++//!
++//! Operations that leave a resource in a transient state have no scope here:
++//! page-protection changes, raw allocations (the address exists before its
++//! owner does), frees (run from `Drop`) and the write inside a scoped code
++//! write. A profiler callback (puffin's clock or reporter runs on scope entry
++//! and exit) could otherwise unwind between the OS call and the hand-off of
++//! the value needed to undo it, or run while `Process`'s protection lock is held.
++//! `memdiver-core` scopes `Process::write_code` from outside that lock, and the
++//! allocation functions wrap an owning `Allocation`; `Process::protect` has no
++//! scope.
++
++/// Opens a profiling scope that lasts until the end of the enclosing block.
++/// The name must be a string literal.
++#[cfg(feature = "profile-with-puffin")]
++macro_rules! profile_scope {
++    ($name:literal) => {
++        profiling::scope!($name);
++    };
++}
++
++/// Opens a profiling scope; compiled out without `profile-with-puffin`.
++#[cfg(not(feature = "profile-with-puffin"))]
++macro_rules! profile_scope {
++    ($name:literal) => {};
++}
++
++pub(crate) use profile_scope;
+diff --git a/crates/memdiver-sys/src/windows.rs b/crates/memdiver-sys/src/windows.rs
+index 4d3f189..cb7500b 100644
+--- a/crates/memdiver-sys/src/windows.rs
++++ b/crates/memdiver-sys/src/windows.rs
+@@ -6,6 +6,7 @@
+ //! Every operation, including module enumeration, goes through that handle, so
+ //! PID reuse cannot redirect a query to a different process.
+ 
++use crate::profile::profile_scope;
+ use std::ffi::{OsString, c_void};
+ use std::fmt;
+ use std::fs::File;
+@@ -115,6 +116,7 @@ impl ProcessHandle {
+     /// [`ErrorKind::PermissionDenied`] when `OpenProcess` is denied, and
+     /// [`ErrorKind::Other`] for any other Win32 failure.
+     pub fn open_with(pid: u32, writable: bool) -> Result<Self, Error> {
++        profile_scope!("ProcessHandle::open_with");
+         if pid == 0 {
+             return Err(Error::new(
+                 ErrorKind::NotFound,
+@@ -247,6 +249,7 @@ impl ProcessHandle {
+         if buffer.is_empty() {
+             return Ok(0);
+         }
++        profile_scope!("ProcessHandle::read");
+         let address = checked_address(address, buffer.len())?;
+         let mut transferred = 0;
+         // SAFETY: the process handle is valid, `address` names a range of
+@@ -344,6 +347,14 @@ impl ProcessHandle {
+         if buffer.is_empty() {
+             return Ok(0);
+         }
++        profile_scope!("ProcessHandle::write");
++        self.write_unprofiled(address, buffer)
++    }
++
++    /// [`ProcessHandle::write`] without a profiling scope. `write_code` calls
++    /// this while pages are writable, so a profiler callback can never run
++    /// (or unwind) between the protection change and its restoration.
++    fn write_unprofiled(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
+         let address = checked_address(address, buffer.len())?;
+         let mut transferred = 0;
+         // SAFETY: the process handle is valid, `address` names a range of
+@@ -463,7 +474,7 @@ impl ProcessHandle {
+             changed.push((page, previous));
+         }
+ 
+-        let write_result = self.write(address, buffer);
++        let write_result = self.write_unprofiled(address, buffer);
+         let (restore, additional_restore_failures) = self.restore_pages(&changed, page_size);
+         match (write_result, restore) {
+             (Ok(transferred), None) => Ok(transferred),
+@@ -621,6 +632,7 @@ impl ProcessHandle {
+     /// fails immediately, or when `VirtualQueryEx` fails before the address
+     /// space is exhausted.
+     pub fn regions(&self) -> Result<Vec<RawRegion>, Error> {
++        profile_scope!("ProcessHandle::regions");
+         self.regions_with_paths(true)
+     }
+ 
+@@ -634,6 +646,7 @@ impl ProcessHandle {
+     ///
+     /// Returns the same errors as [`ProcessHandle::regions`].
+     pub fn regions_without_paths(&self) -> Result<Vec<RawRegion>, Error> {
++        profile_scope!("ProcessHandle::regions_without_paths");
+         self.regions_with_paths(false)
+     }
+ 
+@@ -744,6 +757,7 @@ impl ProcessHandle {
+     /// Returns an error when the process is no longer alive or the module list
+     /// cannot be read.
+     pub fn modules(&self) -> Result<Vec<RawModule>, Error> {
++        profile_scope!("ProcessHandle::modules");
+         self.ensure_alive()?;
+         let mut attempt = 0;
+         loop {
+@@ -784,6 +798,7 @@ impl ProcessHandle {
+     /// bounded regular file, and the underlying operating-system error when the
+     /// file cannot be opened or read.
+     pub fn read_module_file(&self, base: u64, path: &Path) -> Result<Vec<u8>, Error> {
++        profile_scope!("ProcessHandle::read_module_file");
+         let modules = self.modules()?;
+         let present = modules
+             .iter()
+@@ -1003,6 +1018,7 @@ impl ProcessHandle {
+ /// Returns an error when the process snapshot cannot be created or read after a
+ /// bounded number of retries.
+ pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
++    profile_scope!("processes");
+     let mut attempt = 0;
+     loop {
+         match process_snapshot() {
+@@ -1479,19 +1495,19 @@ impl ProcessHandle {
+             return Err(win_error(code));
+         }
+         let base = base as usize as u64;
+-        if let Some(hint) = hint {
+-            if base != hint {
+-                // `VirtualAllocEx` rounds unaligned hints down to the
+-                // allocation granularity; that is not the exact claim the
+-                // caller asked for. Release it and report the hint as
+-                // unavailable.
+-                // SAFETY: the mapping was just returned above and is
+-                // released exactly once here.
+-                unsafe {
+-                    VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
+-                }
+-                return Ok(None);
++        if let Some(hint) = hint
++            && base != hint
++        {
++            // `VirtualAllocEx` rounds unaligned hints down to the
++            // allocation granularity; that is not the exact claim the
++            // caller asked for. Release it and report the hint as
++            // unavailable.
++            // SAFETY: the mapping was just returned above and is
++            // released exactly once here.
++            unsafe {
++                VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
+             }
++            return Ok(None);
+         }
+         Ok(Some(base))
+     }
+@@ -1603,16 +1619,16 @@ pub fn allocate_local_at(
+         return Err(win_error(code));
+     }
+     let base = base as usize as u64;
+-    if let Some(hint) = hint {
+-        if base != hint {
+-            // `VirtualAlloc` rounds unaligned hints down to the allocation
+-            // granularity; that is not the exact claim the caller asked for.
+-            // Release it and report the hint as unavailable.
+-            // SAFETY: the mapping was just returned above and is released
+-            // exactly once here.
+-            unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
+-            return Ok(None);
+-        }
++    if let Some(hint) = hint
++        && base != hint
++    {
++        // `VirtualAlloc` rounds unaligned hints down to the allocation
++        // granularity; that is not the exact claim the caller asked for.
++        // Release it and report the hint as unavailable.
++        // SAFETY: the mapping was just returned above and is released
++        // exactly once here.
++        unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
++        return Ok(None);
+     }
+     Ok(Some(base))
+ }
+@@ -1683,6 +1699,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
+ /// Returns the classified operating-system error when the address space
+ /// cannot be walked.
+ pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
++    profile_scope!("local_regions");
+     let mut regions = Vec::new();
+     let mut cursor = 0usize;
+     loop {
+diff --git a/crates/memdiver/Cargo.toml b/crates/memdiver/Cargo.toml
+index 0688de7..9e3088d 100644
+--- a/crates/memdiver/Cargo.toml
++++ b/crates/memdiver/Cargo.toml
+@@ -14,6 +14,11 @@ readme = "../../README.md"
+ [features]
+ default = []
+ testing = ["memdiver-core/testing"]
++profile-with-puffin = [
++    "memdiver-core/profile-with-puffin",
++    "memdiver-image/profile-with-puffin",
++    "memdiver-local/profile-with-puffin",
++]
+ 
+ [dependencies]
+ memdiver-core.workspace = true
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index fa84e39..2aceb46 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -19,3 +19,16 @@ Three further recorded P5 choices. (6) `LocalMemory::write_code` does not call `
+ ## DL-004: Wine discovery identity protocol
+ 
+ Wine/Proton discovery in `memdiver-core::wine` follows AGENTS invariant 26 rather than Runeforge's original candidate shape. `discover_wine_processes` captures each candidate's identity (the start time from `/proc/<pid>/stat` field 22) during enumeration and refuses candidates whose identity cannot be read; `WineImage` carries that identity plus the Windows image name/path/base. `WineImage::open_verified` opens the pinned process and refuses it with `ProcessChanged` unless the handle's start time equals the captured identity and the image name verifies against the handle (the process's own name or one of its mapped modules). Manual consumers must follow the same verify-after-open protocol, which the module docs state. Runeforge's `ProcessCandidate{pid,label}` (no identity) is replaced by `WineImage`; the mapped-image parser is memdiver-sys's `parse_maps_region` (byte-exact paths on unix, padded inode columns; lossy decoding elsewhere where `/proc` never exists), not the Runeforge text splitter, per the AGENTS procfs-parsing rule. Hinted allocation claims (Linux and Windows) verify the returned base equals the hint and release/refuse silently-moved placements, so the near-search contract ("exactly here or not at all") holds on kernels that ignore `MAP_FIXED_NOREPLACE` as well.
++
++## DL-005: MSRV 1.92, windows-sys 0.61 and profiling dependencies
++
++Owner-directed change, recorded because it alters AGENTS.md rules.
++
++1. The MSRV rises from 1.85 to 1.92: the optional `profile-with-puffin` feature depends on `profiling` 1.0.18, whose puffin 0.20 requires rustc 1.92, and the owner chose to raise the MSRV rather than pin an older `profiling`/puffin 0.19 that would not interoperate with consumers on current puffin. `rust-version`, the CI MSRV job (now `+1.92.0`, still `--all-features --locked`), `AGENTS.md` and the README badge change together; no check was removed. The newer toolchain enabled clippy lints (`collapsible_if` via let chains, `manual_is_multiple_of`, `chunks_exact`), which were applied mechanically with no behavior change.
++2. `windows-sys` moves from 0.59 to 0.61; the Windows cross-checks, clippy and both Wine suites pass.
++3. New dependencies: `profiling` (optional in `memdiver-sys`, `memdiver-core`, `memdiver-image` and `memdiver-local`, built only with the feature; pulls puffin only with it) and `criterion` (dev-dependency of `memdiver-local` for benchmarks, `default-features = false`). Neither fetches binaries nor phones home; puffin opens no network port unless the consumer adds `puffin_http`.
++4. Library code still never enables puffin, ends frames or prints (invariant 17).
++5. Invariant 19 (allocation-free `read_into`) gains one recorded exception: with `profile-with-puffin` and puffin recording, scopes on the OS transfer paths (`ProcessHandle::read`, `ProcessSelf::read`, `DirectMemory::copy_checked`) append to puffin's buffers, which allocate. This is an opt-in diagnostic mode; with the feature off or puffin off nothing changes, and reads through a `DirectSession` (the object-manager hot path, including a region-cache miss) never open a scope.
++6. Scope placement rule (from review rounds 1-3): no scope where a resource is in a transient state or a lock is held, because puffin runs a clock/reporter callback on scope entry and exit. Consequently there are no scopes on page-protection changes (`ProcessHandle::protect`, `protect_local`, `Process::protect`), raw allocations (`ProcessHandle::allocate`, `allocate_local_at`), frees (run from `Allocation::drop`) or `ProcessHandle::write_code`. The write inside a scoped code write goes through an uninstrumented `write_unprofiled` helper in `memdiver-sys` on both platforms; in `memdiver-local` the helper exists only for Windows, because the Linux `write_code_current` changes no protection and holds no lock (it calls the instrumented `ProcessSelf::write`). `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken, so exit callbacks run after the lock is released. The core allocation scopes wrap functions that return an owning `Allocation`, which frees through an unprofiled path if unwinding. The direct-read region-cache miss uses `query_region_unprofiled`.
++7. Profiling tests and benchmarks write only to owned allocations (local) or the fixture's executable CODE target with its existing bytes (remote), and check frames across off, on and off again; the remote test also checks that the CODE page's protection is unchanged by `write_code`.
++8. The `memdiver` facade has no scopes or `profiling` dependency of its own; it only forwards the feature to the crates it re-exports.
+diff --git a/reports/benchmarks/memdiver-local-profiling.md b/reports/benchmarks/memdiver-local-profiling.md
+new file mode 100644
+index 0000000..b1d5bdc
+--- /dev/null
++++ b/reports/benchmarks/memdiver-local-profiling.md
+@@ -0,0 +1,61 @@
++# memdiver-local benchmarks and profiling overhead
++
++Run with `just bench-local-all` (Criterion, 1 s warm-up, 2 s measurement per
++benchmark; medians). Source: `crates/memdiver-local/benches/local_reads.rs`.
++
++Re-run after the round-2 review fixes (owned benchmark mappings, session cache-miss
++query and protection/allocation paths unscoped).
++
++Environment: Linux 7.3 (CachyOS), Intel i7-13700K, rustc 1.100.1, release
++profile, CPU governor `powersave` (not pinned, so absolute numbers drift;
++compare the columns, not the machines). Windows and Wine were not benchmarked.
++
++Configurations:
++
++* **off**: default build, scopes compiled out.
++* **scopes off**: `--features profile-with-puffin`, puffin switched off at run
++  time (the cost of merely enabling the feature).
++* **recording**: same build with `profiling::puffin::set_scopes_on(true)` and a
++  16 ms frame ticker thread.
++
++| benchmark | off | scopes off | recording |
++|---|---|---|---|
++| read/direct_cold/64 | 7.53 µs | 7.42 µs (-1%) | 8.23 µs (+9%) |
++| read/direct_lasting/64 | 41.3 ns | 41.8 ns (+1%) | 106.4 ns (+158%) |
++| read/direct_session/4096 | 109.0 ns | 107.0 ns (-2%) | 106.8 ns (-2%) |
++| read/direct_session/64 | 5.4 ns | 5.7 ns (+6%) | 5.8 ns (+7%) |
++| read/direct_session/8 | 4.1 ns | 4.8 ns (+16%) | 4.8 ns (+15%) |
++| read/direct_warm/4096 | 127.9 ns | 127.9 ns (-0%) | 197.9 ns (+55%) |
++| read/direct_warm/64 | 30.4 ns | 31.7 ns (+4%) | 100.6 ns (+231%) |
++| read/direct_warm/8 | 29.3 ns | 31.0 ns (+6%) | 99.0 ns (+238%) |
++| read/process_self/4096 | 268.7 ns | 270.9 ns (+1%) | 359.5 ns (+34%) |
++| read/process_self/64 | 236.2 ns | 237.3 ns (+0%) | 330.1 ns (+40%) |
++| read/process_self/8 | 236.4 ns | 238.0 ns (+1%) | 330.0 ns (+40%) |
++| region/query | 7.29 µs | 7.35 µs (+1%) | 8.19 µs (+12%) |
++| region/regions | 9.97 µs | 10.06 µs (+1%) | 10.83 µs (+9%) |
++| snapshot/read_u32 | 3.8 ns | 3.8 ns (-0%) | 3.8 ns (-1%) |
++| snapshot/read_u64 | 5.5 ns | 5.5 ns (-0%) | 5.7 ns (+3%) |
++| snapshot/walk_256_u32 | 898.4 ns | 961.1 ns (+7%) | 963.5 ns (+7%) |
++| write/process_self_8 | 258.9 ns | 270.4 ns (+4%) | 347.4 ns (+34%) |
++| write/write_code_8 | 881.1 ns | 894.6 ns (+2%) | 1.01 µs (+15%) |
++
++## Reading the numbers
++
++* Compiled in but off costs about one atomic load per scope: within noise
++  (the few-nanosecond session benchmarks wander by ±10% between runs, which is
++  larger than any real difference).
++* A recorded scope costs roughly 65–90 ns. That is a third of a
++  `/proc/self/mem` syscall but three times a warm `Direct` read, so enable
++  recording when diagnosing, not as a default.
++* `DirectSession` reads are not instrumented on purpose: they take 4–6 ns, so
++  a scope would dominate them and flood the frame. The recording column shows
++  them unchanged, which also confirms no scope fires on that path.
++
++## Findings (not changed here)
++
++* On Linux, every region-cache miss (`read/direct_cold`, `region/query`) takes
++  about 7.3–7.5 µs because `query_region_linux` reads and parses all of
++  `/proc/self/maps` per query. Lasting bounds avoid it, which is why
++  `direct_lasting` is about 180x cheaper after `invalidate`.
++* `write_code` on Linux costs about 3.4x a plain write because it reopens
++  `/proc/self/mem` on each call.
+diff --git a/reports/md-profiling-instrumentation/verification.txt b/reports/md-profiling-instrumentation/verification.txt
+new file mode 100644
+index 0000000..9850b13
+--- /dev/null
++++ b/reports/md-profiling-instrumentation/verification.txt
+@@ -0,0 +1,68 @@
++Task: md-profiling-instrumentation (round 6, after review rounds 1-5).
++Feature-flagged profiling/puffin scopes in the library crates, MSRV 1.85 -> 1.92, windows-sys 0.59 -> 0.61,
++memdiver-local Criterion benchmarks. Host: Linux x86_64, rustc 1.100.1 stable. Each command below was run on the
++exact tree being committed; "tests passed" is the sum of `test result: ok` lines of that command.
++
++1. just ci   (fmt-check, clippy --all-features -D warnings, test --all-targets --all-features, doc tests, docs,
++   windows-check and windows-clippy for x86_64-pc-windows-gnu and i686-pc-windows-gnu)
++   -> exit 0, no warnings or errors, tests passed: 298
++2. MSRV commands exactly as in .github/workflows/ci.yml (toolchain 1.92.0, target added with
++   `rustup target add --toolchain 1.92.0 x86_64-pc-windows-gnu`):
++   cargo +1.92.0 check --workspace --all-targets --all-features --locked  -> exit 0
++   cargo +1.92.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked  -> exit 0
++3. cargo package --list --allow-dirty -p <crate>   for memdiver-sys, memdiver-core, memdiver-image, memdiver-local,
++   memdiver  -> exit 0 for all five. memdiver-local now excludes benches/ and tests/ (Cargo.toml `exclude`; cargo
++   ignores the excluded [[bench]] target with a warning, verified on a scratch crate). Its package contents:
++   .cargo_vcs_info.json
++   Cargo.lock
++   Cargo.toml
++   Cargo.toml.orig
++   LICENSE-APACHE
++   LICENSE-MIT
++   README.md
++   src/guarded_copy.rs
++   src/lib.rs
++   src/local.rs
++   src/platform.rs
++   src/profile.rs
++   src/raw.rs
++   src/region_cache.rs
++   A full `cargo package -p memdiver-local` cannot be verified before release: it resolves memdiver-core 0.4.0 from
++   the registry, which lacks the new `profile-with-puffin` feature. That is expected for an unreleased feature.
++4. cargo clippy --workspace --all-targets -- -D warnings   (default features)  -> exit 0
++5. cargo test --workspace   (default features)  -> exit 0, tests passed: 296
++6. Wine x86_64 (the `just wine-test` recipe line: WINEPREFIX=$PWD/target/wine-x64 WINEDEBUG=-all
++   WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
++   CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features
++   --target x86_64-pc-windows-gnu):
++   attempt 1 -> exit 101: one failure, memdiver-sys windows::tests::a_second_hinted_local_claim_is_refused_not_moved
++   attempt 2 (same tree) -> exit 0, tests passed: 286, profiling tests ok: 2/2
++7. Wine i686 (the second `just wine-test` line: same environment with WINEPREFIX=$PWD/target/wine-wow64 and
++   CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine, --target i686-pc-windows-gnu)
++   -> exit 0, tests passed: 287, profiling tests ok: 2/2
++
++== The flaky Wine test (PRE-EXISTING, reproduced on the unmodified baseline) ==
++a_second_hinted_local_claim_is_refused_not_moved frees a fixed address and re-claims it while the other
++memdiver-sys unit tests run in parallel threads. Measured with the memdiver-sys unit-test .exe under Wine x86_64,
++full suite run 40 times each: baseline commit 18622d9 (windows-sys 0.59) failed 6/40; this tree failed 10/40.
++On this tree: the test alone 0/20 failures, the suite with --test-threads=1 0/20, the parallel suite 3/20. So it is a
++parallel-test race that exists without this change (whether 10/40 differs from 6/40 is INCONCLUSIVE at these sample
++sizes: I did not test for it and make no claim either way). It is out of scope for this task and left unfixed; a separate fix (serialise or randomise the address) is
++recommended.
++
++== Test coverage notes ==
++puffin_scopes.rs / profiling.rs assert frames across off -> on -> off, that zero-length reads and DirectSession reads
++(cold and warm) record no frame, and that every expected scope name is recorded. profiling.rs also runs the scoped
++code write on the fixture's executable, non-writable CODE target (writing back its existing bytes), asserts the page
++protection is identical afterwards (on Linux and under Wine), and asserts that with recording on only the core
++`Process::write_code` scope appears for it: `ProcessHandle::write` must not have recorded yet.
++They do NOT test a profiler clock or reporter callback that unwinds or re-enters; the code avoids that by construction:
++no scope on protection changes (`ProcessHandle::protect`, `protect_local`, `Process::protect`), raw allocations, frees,
++`ProcessHandle::write_code`, or the write inside write_code's protection window (`write_unprofiled` in memdiver-sys on
++Linux and Windows, and in memdiver-local on Windows); `Process::write_code` is scoped before its protection lock.
++
++== Benchmarks (not a gate) == reports/benchmarks/memdiver-local-profiling.md, re-run on the round-2 tree; later
++changes only removed or relocated scopes outside the benchmarked read paths.
++
++== Not run ==
++Native Windows (Wine only), cargo +1.85 (MSRV is now 1.92), live games.
+### END DIFF

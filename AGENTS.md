@@ -385,7 +385,7 @@ Do this deliberately; do not skip it because the diff is small.
 
 ## Toolchain
 
-* Rust edition 2024, MSRV **1.85**, pinned `stable` in `rust-toolchain.toml`.
+* Rust edition 2024, MSRV **1.92**, pinned `stable` in `rust-toolchain.toml`.
 * Windows cross-check target: `x86_64-pc-windows-gnu`.
 * Do not use language or standard-library features newer than the MSRV in
   library code. Test-only code may still be constrained by the CI MSRV job;
@@ -404,7 +404,7 @@ memdiver-integration-tests   ->  public API only, fixture binary
 
 ## New invariants
 
-19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`.
+19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`. The one recorded exception (DL-005) is the optional `profile-with-puffin` feature: while puffin is recording, its scopes on the transfer paths append to puffin's own buffers, which allocate. With the feature off, or puffin switched off, the guarantee is unchanged, and reads through a `DirectSession` never open a scope (not even on a region-cache miss).
 20. `Pattern` slice scanning is public and deterministic. `find_unique` returns an error on zero or multiple matches and names the pattern. Patterns carry no game data; anchors and RVAs belong to consumers.
 21. Signature resolution (`Resolve` steps over a matched pattern) is generic: no game-specific section names, build numbers or anchor names. It validates operand offsets and instruction bounds before reading, and fails closed on out-of-range or overflow.
 22. `memdiver-image` parses borrowed bytes with bounds checks on every header, section and directory access. Truncated or hostile input returns an error, never a panic. It accepts both file bytes and copied memory.

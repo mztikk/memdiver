@@ -1,5 +1,6 @@
 //! The safe process handle.
 
+use crate::profile::profile_scope;
 use std::fmt;
 use std::mem::size_of;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -122,6 +123,7 @@ impl Process {
     /// has already exited or exits during the open (its source is classified
     /// `ProcessExited`).
     pub fn open_with(pid: u32, access: ProcessAccess) -> Result<Self> {
+        profile_scope!("Process::open_with");
         let inner = ProcessHandle::open_with(pid, access.is_writable())
             .map_err(|source| open_error(pid, source))?;
         Ok(Self {
@@ -198,6 +200,7 @@ impl Process {
     /// [`Error::ProcessChanged`] when the matching process keeps changing, and
     /// the same open errors as [`Process::open_with`] otherwise.
     pub fn open_by_name_with(name: &str, access: ProcessAccess) -> Result<Self> {
+        profile_scope!("Process::open_by_name_with");
         for _ in 0..OPEN_BY_NAME_ATTEMPTS {
             let mut candidates = Self::find_by_name(name)?;
             match candidates.len() {
@@ -461,6 +464,9 @@ impl Process {
                 len: buffer.len(),
             });
         }
+        // Declared before the lock so profiler callbacks (scope exit) run
+        // after the protection lock is released, never while it is held.
+        profile_scope!("Process::write_code");
         let _protection = self.protection_guard();
         validate_range(self.pid, address, buffer.len())?;
         let len = buffer.len();
@@ -872,6 +878,9 @@ impl Process {
                 len,
             });
         }
+        // No profiling scope: a callback running after `protect` succeeded
+        // but before the caller has the previous protection could leave the
+        // page changed with no value to restore it.
         let _protection = self.protection_guard();
         validate_range(self.pid, address, len)?;
         self.inner

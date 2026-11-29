@@ -1,5 +1,6 @@
 //! Bounded string reads.
 
+use crate::profile::profile_scope;
 use memchr::memchr;
 use memdiver_sys::ErrorKind as OsErrorKind;
 
@@ -77,6 +78,7 @@ pub(crate) fn read_c_string_with<F>(
 where
     F: FnMut(Address, &mut [u8]) -> Result<()>,
 {
+    profile_scope!("read_c_string");
     let mut result = Vec::new();
     let mut offset = 0usize;
     let mut buffer = [0u8; STRING_CHUNK_BYTES];
@@ -147,6 +149,7 @@ pub(crate) fn read_utf16_string_with<F>(
 where
     F: FnMut(Address, &mut [u8]) -> Result<()>,
 {
+    profile_scope!("read_utf16_string");
     let mut units = Vec::new();
     let mut offset_units = 0usize;
     let mut buffer = [0u8; STRING_CHUNK_BYTES];
@@ -198,7 +201,7 @@ where
                 len: complete_units.saturating_mul(2),
                 source,
             })?;
-        for pair in buffer[..complete_units * 2].chunks_exact(2) {
+        for pair in buffer[..complete_units * 2].as_chunks::<2>().0 {
             let unit = u16::from_le_bytes([pair[0], pair[1]]);
             if unit == 0 {
                 return Ok(String::from_utf16_lossy(&units));
@@ -314,7 +317,7 @@ mod tests {
     fn utf16_string_later_chunk_failure_returns_complete_units() {
         let mut read = |address: Address, buffer: &mut [u8]| {
             if address.get() == BASE {
-                for unit in buffer.chunks_exact_mut(2) {
+                for unit in buffer.as_chunks_mut::<2>().0 {
                     unit.copy_from_slice(&u16::from(b'a').to_le_bytes());
                 }
                 Ok(())

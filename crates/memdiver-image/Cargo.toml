@@ -12,7 +12,14 @@ categories.workspace = true
 readme = "../../README.md"
 exclude = ["src/tests.rs"]
 
+[features]
+# Records `profiling` scopes around PE parsing. Scopes are compiled out unless this is
+# enabled, and they stay inert at run time until the consumer turns puffin on
+# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
+profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
+
 [dependencies]
+profiling = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [lints]

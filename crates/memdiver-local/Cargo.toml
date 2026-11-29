@@ -10,17 +10,38 @@ repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
+# Workspace-only: the benchmark and the puffin scope test are not part of the package.
+exclude = ["benches/", "tests/"]
+
+[features]
+# Records `profiling` scopes around the OS transfers, region queries and
+# direct copies, and enables the same feature in `memdiver-core` and
+# `memdiver-sys`. Scopes are compiled out unless this is enabled, and they stay
+# inert at run time until the consumer turns puffin on
+# (`profiling::puffin::set_scopes_on(true)`).
+profile-with-puffin = [
+    "dep:profiling",
+    "profiling/profile-with-puffin",
+    "memdiver-core/profile-with-puffin",
+    "memdiver-sys/profile-with-puffin",
+]
 
 [dependencies]
 bytemuck.workspace = true
 memdiver-core.workspace = true
 memdiver-sys.workspace = true
+profiling = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 memdiver-core = { workspace = true, features = ["testing"] }
+
+[[bench]]
+name = "local_reads"
+harness = false
 
 [lints]
 workspace = true

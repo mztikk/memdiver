@@ -1,5 +1,6 @@
 //! Module export resolution from PE and ELF files.
 
+use crate::profile::profile_scope;
 use std::collections::BTreeMap;
 
 use goblin::elf::header::{ET_DYN, ET_EXEC};
@@ -87,6 +88,7 @@ impl Process {
     /// [`Error::ModuleExports`]/[`Error::ModuleParse`] when it cannot be
     /// parsed.
     pub fn module_exports_of(&self, module: &Module) -> Result<Vec<Export>> {
+        profile_scope!("Process::module_exports_of");
         let path = module.path();
         let bytes = self
             .inner

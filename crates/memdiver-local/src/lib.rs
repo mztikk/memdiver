@@ -23,6 +23,7 @@
 
 mod local;
 mod platform;
+mod profile;
 pub mod raw;
 mod region_cache;
 

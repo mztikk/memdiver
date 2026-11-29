@@ -6,6 +6,7 @@
 //! Every operation, including module enumeration, goes through that handle, so
 //! PID reuse cannot redirect a query to a different process.
 
+use crate::profile::profile_scope;
 use std::ffi::{OsString, c_void};
 use std::fmt;
 use std::fs::File;
@@ -115,6 +116,7 @@ impl ProcessHandle {
     /// [`ErrorKind::PermissionDenied`] when `OpenProcess` is denied, and
     /// [`ErrorKind::Other`] for any other Win32 failure.
     pub fn open_with(pid: u32, writable: bool) -> Result<Self, Error> {
+        profile_scope!("ProcessHandle::open_with");
         if pid == 0 {
             return Err(Error::new(
                 ErrorKind::NotFound,
@@ -247,6 +249,7 @@ impl ProcessHandle {
         if buffer.is_empty() {
             return Ok(0);
         }
+        profile_scope!("ProcessHandle::read");
         let address = checked_address(address, buffer.len())?;
         let mut transferred = 0;
         // SAFETY: the process handle is valid, `address` names a range of
@@ -344,6 +347,14 @@ impl ProcessHandle {
         if buffer.is_empty() {
             return Ok(0);
         }
+        profile_scope!("ProcessHandle::write");
+        self.write_unprofiled(address, buffer)
+    }
+
+    /// [`ProcessHandle::write`] without a profiling scope. `write_code` calls
+    /// this while pages are writable, so a profiler callback can never run
+    /// (or unwind) between the protection change and its restoration.
+    fn write_unprofiled(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
         let address = checked_address(address, buffer.len())?;
         let mut transferred = 0;
         // SAFETY: the process handle is valid, `address` names a range of
@@ -463,7 +474,7 @@ impl ProcessHandle {
             changed.push((page, previous));
         }
 
-        let write_result = self.write(address, buffer);
+        let write_result = self.write_unprofiled(address, buffer);
         let (restore, additional_restore_failures) = self.restore_pages(&changed, page_size);
         match (write_result, restore) {
             (Ok(transferred), None) => Ok(transferred),
@@ -621,6 +632,7 @@ impl ProcessHandle {
     /// fails immediately, or when `VirtualQueryEx` fails before the address
     /// space is exhausted.
     pub fn regions(&self) -> Result<Vec<RawRegion>, Error> {
+        profile_scope!("ProcessHandle::regions");
         self.regions_with_paths(true)
     }
 
@@ -634,6 +646,7 @@ impl ProcessHandle {
     ///
     /// Returns the same errors as [`ProcessHandle::regions`].
     pub fn regions_without_paths(&self) -> Result<Vec<RawRegion>, Error> {
+        profile_scope!("ProcessHandle::regions_without_paths");
         self.regions_with_paths(false)
     }
 
@@ -744,6 +757,7 @@ impl ProcessHandle {
     /// Returns an error when the process is no longer alive or the module list
     /// cannot be read.
     pub fn modules(&self) -> Result<Vec<RawModule>, Error> {
+        profile_scope!("ProcessHandle::modules");
         self.ensure_alive()?;
         let mut attempt = 0;
         loop {
@@ -784,6 +798,7 @@ impl ProcessHandle {
     /// bounded regular file, and the underlying operating-system error when the
     /// file cannot be opened or read.
     pub fn read_module_file(&self, base: u64, path: &Path) -> Result<Vec<u8>, Error> {
+        profile_scope!("ProcessHandle::read_module_file");
         let modules = self.modules()?;
         let present = modules
             .iter()
@@ -1003,6 +1018,7 @@ impl ProcessHandle {
 /// Returns an error when the process snapshot cannot be created or read after a
 /// bounded number of retries.
 pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
+    profile_scope!("processes");
     let mut attempt = 0;
     loop {
         match process_snapshot() {
@@ -1479,19 +1495,19 @@ impl ProcessHandle {
             return Err(win_error(code));
         }
         let base = base as usize as u64;
-        if let Some(hint) = hint {
-            if base != hint {
-                // `VirtualAllocEx` rounds unaligned hints down to the
-                // allocation granularity; that is not the exact claim the
-                // caller asked for. Release it and report the hint as
-                // unavailable.
-                // SAFETY: the mapping was just returned above and is
-                // released exactly once here.
-                unsafe {
-                    VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
-                }
-                return Ok(None);
+        if let Some(hint) = hint
+            && base != hint
+        {
+            // `VirtualAllocEx` rounds unaligned hints down to the
+            // allocation granularity; that is not the exact claim the
+            // caller asked for. Release it and report the hint as
+            // unavailable.
+            // SAFETY: the mapping was just returned above and is
+            // released exactly once here.
+            unsafe {
+                VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
             }
+            return Ok(None);
         }
         Ok(Some(base))
     }
@@ -1603,16 +1619,16 @@ pub fn allocate_local_at(
         return Err(win_error(code));
     }
     let base = base as usize as u64;
-    if let Some(hint) = hint {
-        if base != hint {
-            // `VirtualAlloc` rounds unaligned hints down to the allocation
-            // granularity; that is not the exact claim the caller asked for.
-            // Release it and report the hint as unavailable.
-            // SAFETY: the mapping was just returned above and is released
-            // exactly once here.
-            unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
-            return Ok(None);
-        }
+    if let Some(hint) = hint
+        && base != hint
+    {
+        // `VirtualAlloc` rounds unaligned hints down to the allocation
+        // granularity; that is not the exact claim the caller asked for.
+        // Release it and report the hint as unavailable.
+        // SAFETY: the mapping was just returned above and is released
+        // exactly once here.
+        unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
+        return Ok(None);
     }
     Ok(Some(base))
 }
@@ -1683,6 +1699,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
 /// Returns the classified operating-system error when the address space
 /// cannot be walked.
 pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
+    profile_scope!("local_regions");
     let mut regions = Vec::new();
     let mut cursor = 0usize;
     loop {

@@ -19,6 +19,7 @@
 //! Game-specific names are always a parameter; nothing here knows about
 //! World of Warcraft.
 
+use crate::profile::profile_scope;
 use std::path::{Path, PathBuf};
 
 use crate::address::Address;
@@ -214,20 +215,20 @@ pub fn classify(
             start_time: None,
         });
     }
-    if looks_like_wine(view.comm.as_deref(), view.exe.as_deref(), &view.cmdline) {
-        if let Some((base, path)) = maps.and_then(|maps| mapped_image(maps, names)) {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| base_name(&path.to_string_lossy()).to_owned());
-            return Some(WineImage {
-                pid,
-                name,
-                path: Some(path),
-                base: Some(Address::new(base)),
-                start_time: None,
-            });
-        }
+    if looks_like_wine(view.comm.as_deref(), view.exe.as_deref(), &view.cmdline)
+        && let Some((base, path)) = maps.and_then(|maps| mapped_image(maps, names))
+    {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| base_name(&path.to_string_lossy()).to_owned());
+        return Some(WineImage {
+            pid,
+            name,
+            path: Some(path),
+            base: Some(Address::new(base)),
+            start_time: None,
+        });
     }
     None
 }
@@ -245,6 +246,7 @@ pub fn classify(
 /// Returns [`Error::Unsupported`] on platforms without `/proc`, and the
 /// classified I/O error when `/proc` cannot be read.
 pub fn discover(names: &[String]) -> Result<Vec<WineImage>> {
+    profile_scope!("wine::discover");
     #[cfg(target_os = "linux")]
     {
         linux::discover(names)

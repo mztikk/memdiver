@@ -1,5 +1,6 @@
 //! Pointer-width detection and pointer-chain resolution.
 
+use crate::profile::profile_scope;
 use memdiver_sys::PointerWidth;
 
 use crate::{Address, Error, Process, Result};
@@ -56,6 +57,7 @@ impl Process {
         offsets: &[u64],
         width: PointerWidth,
     ) -> Result<Address> {
+        profile_scope!("Process::resolve_pointer_chain");
         let mut current = base;
         for offset in offsets {
             let pointer = self.read_pointer(current, width)?;

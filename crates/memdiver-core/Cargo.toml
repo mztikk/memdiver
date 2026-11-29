@@ -13,11 +13,23 @@ readme = "../../README.md"
 
 [features]
 testing = []
+# Records `profiling` scopes around scans, batches, exports, signatures, allocation
+# and process opening, and enables the same feature in `memdiver-sys` and
+# `memdiver-image`. Scopes are compiled out unless this is
+# enabled, and they stay inert at run time until the consumer turns puffin on
+# (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).
+profile-with-puffin = [
+    "dep:profiling",
+    "profiling/profile-with-puffin",
+    "memdiver-image/profile-with-puffin",
+    "memdiver-sys/profile-with-puffin",
+]
 
 [dependencies]
 bytemuck.workspace = true
 goblin.workspace = true
 memchr.workspace = true
+profiling = { workspace = true, optional = true }
 thiserror.workspace = true
 memdiver-image.workspace = true
 memdiver-sys.workspace = true

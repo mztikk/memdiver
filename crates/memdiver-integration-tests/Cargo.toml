@@ -9,6 +9,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# Runs `tests/profiling.rs`: every layer's profiling scopes through the façade.
+profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin", "memdiver/profile-with-puffin"]
+
 [[bin]]
 name = "memdiver-fixture"
 path = "src/bin/memdiver-fixture.rs"
@@ -18,6 +22,9 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+[dependencies]
+profiling = { workspace = true, optional = true }
 
 [dev-dependencies]
 memdiver = { workspace = true, features = ["testing"] }

@@ -4,7 +4,9 @@
 //! `&dyn Memory` can be passed through tables and test doubles while concrete
 //! generic callers monomorphize without dynamic dispatch. [`MemoryExt`] adds
 //! typed `Pod`, pointer and string helpers whose `read_into` paths fill
-//! caller-owned buffers without allocating per read.
+//! caller-owned buffers without allocating per read. (The one exception is the
+//! optional `profile-with-puffin` feature while puffin is recording: its
+//! scopes on the transfer paths allocate in puffin's buffers.)
 
 use bytemuck::Pod;
 use memdiver_sys::PointerWidth;

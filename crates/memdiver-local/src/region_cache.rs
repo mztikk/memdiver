@@ -276,11 +276,10 @@ impl RegionCache {
             if let Some((_, region_end)) = position
                 .checked_sub(1)
                 .and_then(|index| self.regions.get(index))
+                && *region_end > cursor
             {
-                if *region_end > cursor {
-                    cursor = *region_end;
-                    continue;
-                }
+                cursor = *region_end;
+                continue;
             }
             self.queries += 1;
             let Some(region) = query(cursor) else {
@@ -309,12 +308,11 @@ impl RegionCache {
             }
             self.regions
                 .splice(position..last, [(region.start, region.end)]);
-            if let Some(previous) = position.checked_sub(1) {
-                if let Some((_, previous_end)) = self.regions.get_mut(previous) {
-                    if *previous_end > region.start {
-                        *previous_end = region.start;
-                    }
-                }
+            if let Some(previous) = position.checked_sub(1)
+                && let Some((_, previous_end)) = self.regions.get_mut(previous)
+                && *previous_end > region.start
+            {
+                *previous_end = region.start;
             }
             cursor = region.end;
         }

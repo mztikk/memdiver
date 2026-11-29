@@ -1,5 +1,6 @@
 //! Pattern scanning across process memory.
 
+use crate::profile::profile_scope;
 use std::mem::size_of;
 
 use memchr::memchr;
@@ -24,6 +25,7 @@ impl Process {
     ///
     /// Returns an error when the module or region list cannot be enumerated.
     pub fn find_pattern(&self, pattern: &Pattern) -> Result<Option<Address>> {
+        profile_scope!("Process::find_pattern");
         let modules = self.modules()?;
         let regions = self.scan_regions()?;
         let options = ScanOptions::default();
@@ -85,6 +87,7 @@ impl Process {
         module: &Module,
         pattern: &Pattern,
     ) -> Result<Option<Address>> {
+        profile_scope!("Process::find_pattern_in_module_of");
         let regions = self.scan_regions()?;
         let mut hits = Vec::new();
         let mut buffer = Vec::new();
@@ -116,6 +119,7 @@ impl Process {
         pattern: &Pattern,
         options: &ScanOptions,
     ) -> Result<Vec<Address>> {
+        profile_scope!("Process::find_patterns_in_modules");
         let modules = self.modules()?;
         let regions = self.scan_regions()?;
         let mut hits = Vec::new();
@@ -151,6 +155,7 @@ impl Process {
     /// [`Error::Allocation`] when an output buffer cannot be allocated, or the
     /// fatal scan error when the target goes away mid-scan.
     pub fn find_patterns(&self, pattern: &Pattern, options: &ScanOptions) -> Result<Vec<Address>> {
+        profile_scope!("Process::find_patterns");
         let regions = self.scan_regions()?;
         let mut hits = Vec::new();
         let mut buffer = Vec::new();
@@ -215,6 +220,7 @@ impl Process {
         pattern: &Pattern,
         options: &ScanOptions,
     ) -> Result<Vec<Address>> {
+        profile_scope!("Process::find_patterns_in_module_of");
         let regions = self.scan_regions()?;
         let mut hits = Vec::new();
         let mut buffer = Vec::new();
@@ -437,6 +443,7 @@ fn scan_buffer(
     limit: usize,
     hits: &mut Vec<Address>,
 ) -> Result<()> {
+    profile_scope!("scan_chunk");
     let pattern_len = pattern.len();
     if pattern_len == 0 || pattern_len > buffer.len() {
         return Ok(());

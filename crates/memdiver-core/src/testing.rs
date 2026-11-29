@@ -248,15 +248,15 @@ impl BufferMemory {
                 len: 0,
             });
         }
-        if let ReadFault::Short { completed } = kind {
-            if completed >= length {
-                return Err(Error::InvalidLength {
-                    pid: self.pid,
-                    operation: "BufferMemory::inject_read_fault",
-                    address,
-                    len: completed,
-                });
-            }
+        if let ReadFault::Short { completed } = kind
+            && completed >= length
+        {
+            return Err(Error::InvalidLength {
+                pid: self.pid,
+                operation: "BufferMemory::inject_read_fault",
+                address,
+                len: completed,
+            });
         }
         self.write_store().faults.push(Fault {
             address,

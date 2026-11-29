@@ -58,17 +58,17 @@ jobs:
         run: cargo test --workspace --doc --all-features
 
   msrv:
-    name: MSRV (1.85)
+    name: MSRV (1.92)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.85.0"
+          toolchain: "1.92.0"
       - uses: Swatinem/rust-cache@v2
       - name: Install Windows target for MSRV
-        run: rustup target add --toolchain 1.85.0 x86_64-pc-windows-gnu
+        run: rustup target add --toolchain 1.92.0 x86_64-pc-windows-gnu
       - name: Check workspace
-        run: cargo +1.85.0 check --workspace --all-targets --all-features --locked
+        run: cargo +1.92.0 check --workspace --all-targets --all-features --locked
       - name: Check Windows target
-        run: cargo +1.85.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked
+        run: cargo +1.92.0 check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu --locked

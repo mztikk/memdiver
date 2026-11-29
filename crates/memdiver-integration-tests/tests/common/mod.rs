@@ -451,7 +451,7 @@ fn abort_child(child: &mut Child, reader: JoinHandle<()>, message: String) -> ! 
 
 fn decode_hex(encoded: &str) -> Vec<u8> {
     assert!(
-        encoded.len() % 2 == 0,
+        encoded.len().is_multiple_of(2),
         "odd-length hex response {encoded:?}"
     );
     (0..encoded.len())

@@ -14,9 +14,12 @@
 //! Export and import directories are decoded lazily and never assume that the
 //! complete file is present.
 
+use crate::profile::profile_scope;
 use std::fmt;
 
 use thiserror::Error;
+
+mod profile;
 
 /// Maximum number of sections accepted by the PE/COFF specification.
 pub const MAX_SECTIONS: usize = 96;
@@ -320,6 +323,7 @@ impl<'a> PeImage<'a> {
     /// Returns a [`PeError`] when any required header is malformed, truncated,
     /// inconsistent with the machine type, or outside the borrowed bytes.
     pub fn parse_with_layout(data: &'a [u8], layout: ImageLayout) -> Result<Self> {
+        profile_scope!("PeImage::parse_with_layout");
         if read_array::<2>(data, 0, "e_magic")? != *b"MZ" {
             return Err(PeError::BadDosSignature);
         }
@@ -721,6 +725,7 @@ impl<'a> PeImage<'a> {
     /// fully present, or when decoded item/string/allocation budgets are
     /// exceeded.
     pub fn exports(&self) -> Result<Vec<Export>> {
+        profile_scope!("PeImage::exports");
         let Some(directory) = self.export_directory() else {
             return Ok(Vec::new());
         };
@@ -918,6 +923,7 @@ impl<'a> PeImage<'a> {
     /// outside the backing bytes, a required terminator is missing, or decoded
     /// item/string/allocation budgets are exceeded.
     pub fn imports(&self) -> Result<Vec<Import>> {
+        profile_scope!("PeImage::imports");
         let Some(directory) = self.import_directory() else {
             return Ok(Vec::new());
         };

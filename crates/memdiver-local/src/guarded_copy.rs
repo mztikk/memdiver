@@ -152,10 +152,11 @@ unsafe extern "system" fn on_fault(pointers: *mut EXCEPTION_POINTERS) -> i32 {
     if code == STATUS_SINGLE_STEP || code == STATUS_BREAKPOINT {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if code == STATUS_GUARD_PAGE_VIOLATION && record.NumberParameters >= 2 {
-        if let Some(address) = record.ExceptionInformation.get(1) {
-            restore_guard(*address);
-        }
+    if code == STATUS_GUARD_PAGE_VIOLATION
+        && record.NumberParameters >= 2
+        && let Some(address) = record.ExceptionInformation.get(1)
+    {
+        restore_guard(*address);
     }
     context.Eip = memdiver_local_guarded_copy_fault as *const () as usize as u32;
     EXCEPTION_CONTINUE_EXECUTION

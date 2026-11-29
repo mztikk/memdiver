@@ -16,6 +16,7 @@
 //! (`MAP_FIXED_NOREPLACE` on Linux), so a racing allocation can never be
 //! silently moved.
 
+use crate::profile::profile_scope;
 use memdiver_sys::Protection;
 
 use crate::address::Address;
@@ -261,6 +262,7 @@ impl Process {
     /// the rounded size overflows, [`Error::Unsupported`] on Linux, and
     /// [`Error::Allocate`] when the operating system refuses the allocation.
     pub fn allocate(&self, size: usize, protection: Protection) -> Result<Allocation<'_>> {
+        profile_scope!("Process::allocate");
         self.allocate_with_hint(None, size, protection)
     }
 
@@ -282,6 +284,7 @@ impl Process {
         size: usize,
         protection: Protection,
     ) -> Result<Allocation<'_>> {
+        profile_scope!("Process::allocate_near");
         self.check_allocatable()?;
         let size = rounded_size(self.pid, size, memdiver_sys::page_size())?;
         let granularity = memdiver_sys::allocation_granularity();
@@ -363,6 +366,7 @@ impl Process {
 /// when the rounded size overflows, and [`Error::Allocate`] when the
 /// operating system refuses the allocation.
 pub fn allocate_local(size: usize, protection: Protection) -> Result<Allocation<'static>> {
+    profile_scope!("allocate_local");
     let pid = std::process::id();
     let size = rounded_size(pid, size, memdiver_sys::page_size())?;
     let base = memdiver_sys::allocate_local_at(None, size, protection)
@@ -395,6 +399,7 @@ pub fn allocate_local_near(
     size: usize,
     protection: Protection,
 ) -> Result<Allocation<'static>> {
+    profile_scope!("allocate_local_near");
     let pid = std::process::id();
     let size = rounded_size(pid, size, memdiver_sys::page_size())?;
     let granularity = memdiver_sys::allocation_granularity();

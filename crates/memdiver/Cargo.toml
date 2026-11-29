@@ -14,6 +14,11 @@ readme = "../../README.md"
 [features]
 default = []
 testing = ["memdiver-core/testing"]
+profile-with-puffin = [
+    "memdiver-core/profile-with-puffin",
+    "memdiver-image/profile-with-puffin",
+    "memdiver-local/profile-with-puffin",
+]
 
 [dependencies]
 memdiver-core.workspace = true

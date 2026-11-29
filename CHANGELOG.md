@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 This project follows [SemVer](https://semver.org/). Before 1.0, the minor
 version is bumped for backwards-incompatible changes.
 
+## [Unreleased]
+
+### Changed
+
+- MSRV raised from 1.85 to **1.92**, the minimum of puffin 0.20 (used by
+  `profile-with-puffin`). The collapsible-`if` and `is_multiple_of` lints this
+  enables were applied (let chains, `as_chunks`).
+- `windows-sys` updated from 0.59 to 0.61.
+
+### Added
+
+- `profile-with-puffin` feature on every library crate (`memdiver`,
+  `memdiver-core`, `memdiver-image`, `memdiver-local`, `memdiver-sys`; each
+  enables the crates it depends on): records `profiling`/puffin scopes around
+  OS operations (`memdiver-sys`), process opening, scans, batches, exports,
+  signature resolution and allocation (`memdiver-core`), PE parsing
+  (`memdiver-image`) and current-process transfers, region queries and
+  `LocalMemory` direct copies (`memdiver-local`). The scopes compile to nothing
+  without the feature and stay inert until the application enables puffin; the
+  library never ends frames or starts servers. Tests in
+  `memdiver-local/tests/puffin_scopes.rs` and
+  `memdiver-integration-tests/tests/profiling.rs`.
+- Criterion benchmarks for the `memdiver-local` read, query and write paths
+  (`just bench-local-all` compares the instrumentation off, compiled in and
+  recording).
+
 ## [0.4.0] - 2026-11-29
 
 ### Breaking changes

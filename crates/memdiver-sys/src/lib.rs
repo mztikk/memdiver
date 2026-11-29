@@ -52,6 +52,7 @@ pub const MAX_MODULE_FILE_SIZE: u64 = 1024 * 1024 * 1024;
 #[cfg(target_os = "linux")]
 mod linux;
 mod maps;
+mod profile;
 #[cfg(target_os = "linux")]
 pub use linux::{
     ProcessHandle, allocate_local_at, allocation_granularity, application_range,
