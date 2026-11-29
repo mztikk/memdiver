@@ -63,6 +63,7 @@ example-self:
 package:
     cargo package --list --allow-dirty -p memdiver-sys
     cargo package --list --allow-dirty -p memdiver-image
+    cargo package --list --allow-dirty -p memdiver-local
     cargo package --list --allow-dirty -p memdiver-core
     cargo package --list --allow-dirty -p memdiver
 

@@ -27,6 +27,8 @@ in CI).
 | Scoped code write with protection restore | yes | yes |
 | Typed `Pod` reads and writes (unaligned safe) | yes | yes |
 | Object-safe `Memory` trait and `MemoryExt` typed helpers | yes | yes |
+| In-process ProcessSelf/Direct/Guarded read modes | yes (Guarded: Windows i686 only, unavailable here) | yes (Guarded: i686 only) |
+| Local raw typed/volatile access and scoped code writes | yes | yes |
 | Enumerate committed memory regions | yes | yes |
 | Look up the region containing an address | yes | yes |
 | Enumerate loaded modules | yes | yes |
@@ -238,6 +240,9 @@ fn main() -> Result<(), memdiver::Error> {
 | `Address` | `u64` target address with checked arithmetic and hex formatting. |
 | `Memory`, `MemoryExt` | Object-safe caller-buffer memory access with typed `Pod`, pointer, chain and bounded string helpers; `Process` implements it. |
 | `memdiver::testing::{BufferMemory, BufferRegion, ReadFault}` (`testing` feature) | Sparse deterministic memory with injected read faults/short reads and transfer counters. |
+| `memdiver::local::{LocalMemory, LocalMode, ProcessSelfMemory}` | Fault-safe, cached direct and i686 guarded in-process read modes with scoped code writes. |
+| `memdiver::local::{RegionCache, SnapshotMemory, AccessMemory, ReadFault}` | Game-free snapshot reads, fault classification and cached readability. |
+| `memdiver::local::raw` | Unaligned typed and volatile accessors for established local addresses. |
 | `CycleCheck` | Allocation-free Brent cycle detection for hot linked-node walks. |
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
 | `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
@@ -507,6 +512,7 @@ development rules.
 crates/memdiver          façade crate and examples (no unsafe)
 crates/memdiver-core     safe, platform-independent API (no unsafe)
 crates/memdiver-image    safe PE32/PE32+ file/loaded-image parser (no unsafe)
+crates/memdiver-local    in-process ProcessSelf/Direct/Guarded memory (unsafe allowed)
 crates/memdiver-sys      Linux/Windows bindings (unsafe OS mechanism)
 crates/memdiver-integration-tests
                         fixture binary + end-to-end tests
@@ -514,7 +520,7 @@ crates/memdiver-integration-tests
 
 Dependency direction is strictly one-way:
 `memdiver` → `memdiver-core` → `memdiver-sys`, with `memdiver-image` used by
-both the façade and core.
+both the façade and core, and `memdiver-local` depending on core/sys.
 
 ### Toolchain
 

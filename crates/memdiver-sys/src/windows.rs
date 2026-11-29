@@ -18,9 +18,9 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND,
     ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_ADDRESS, ERROR_INVALID_HANDLE,
-    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_ALL_ASSIGNED, ERROR_NOT_FOUND,
-    ERROR_PARTIAL_COPY, ERROR_PATH_NOT_FOUND, FILETIME, GetLastError, HANDLE, HMODULE,
-    INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOACCESS, ERROR_NOT_ALL_ASSIGNED,
+    ERROR_NOT_FOUND, ERROR_PARTIAL_COPY, ERROR_PATH_NOT_FOUND, FILETIME, GetLastError, HANDLE,
+    HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
@@ -1519,11 +1519,15 @@ fn io_error(error: std::io::Error) -> Error {
     }
 }
 
+pub(crate) fn classify_io_error(error: std::io::Error) -> Error {
+    io_error(error)
+}
+
 fn win_error(code: u32) -> Error {
     let kind = match code {
         ERROR_ACCESS_DENIED => ErrorKind::PermissionDenied,
         ERROR_INVALID_HANDLE => ErrorKind::ProcessExited,
-        ERROR_INVALID_ADDRESS | ERROR_PARTIAL_COPY => ErrorKind::InvalidAddress,
+        ERROR_INVALID_ADDRESS | ERROR_NOACCESS | ERROR_PARTIAL_COPY => ErrorKind::InvalidAddress,
         ERROR_NOT_FOUND | ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => ErrorKind::NotFound,
         _ => ErrorKind::Other,
     };
@@ -1616,6 +1620,17 @@ mod tests {
         let error = win_error(ERROR_PARTIAL_COPY);
         assert_eq!(error.kind(), ErrorKind::InvalidAddress);
         assert_eq!(error.raw_code(), Some(ERROR_PARTIAL_COPY as i32));
+    }
+
+    #[test]
+    fn classifies_no_access_as_invalid_address() {
+        let error = win_error(ERROR_NOACCESS);
+        assert_eq!(error.kind(), ErrorKind::InvalidAddress);
+        assert_eq!(error.raw_code(), Some(ERROR_NOACCESS as i32));
+        assert_eq!(
+            Error::from(std::io::Error::from_raw_os_error(ERROR_NOACCESS as i32)).kind(),
+            ErrorKind::InvalidAddress
+        );
     }
 
     #[test]

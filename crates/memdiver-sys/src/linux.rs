@@ -795,6 +795,10 @@ fn mem_io_error(error: io::Error) -> Error {
     }
 }
 
+pub(crate) fn classify_io_error(error: io::Error) -> Error {
+    mem_io_error(error)
+}
+
 fn io_error(error: io::Error) -> Error {
     let raw_code = error.raw_os_error();
     let kind = match raw_code {
@@ -1632,6 +1636,10 @@ mod tests {
         );
         assert_eq!(
             mem_io_error(io::Error::from_raw_os_error(libc::EIO)).kind(),
+            ErrorKind::InvalidAddress
+        );
+        assert_eq!(
+            Error::from(io::Error::from_raw_os_error(libc::EIO)).kind(),
             ErrorKind::InvalidAddress
         );
         assert_eq!(

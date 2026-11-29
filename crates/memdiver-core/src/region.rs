@@ -1,6 +1,6 @@
 //! Committed memory regions.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use memdiver_sys::RawRegion;
 
@@ -21,6 +21,24 @@ pub struct Region {
 }
 
 impl Region {
+    /// Creates a region snapshot from already validated fields.
+    #[must_use]
+    pub fn new(
+        base: Address,
+        size: u64,
+        protection: Protection,
+        kind: RegionKind,
+        path: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            base,
+            size,
+            protection,
+            kind,
+            path,
+        }
+    }
+
     pub(crate) fn from_raw(raw: RawRegion) -> Self {
         Self {
             base: Address::new(raw.base),
@@ -69,7 +87,9 @@ impl Region {
     /// Linux reports the file for every file-backed mapping and `None` for
     /// anonymous mappings such as the heap and stack. Windows reports a path
     /// only when the region belongs to a loaded module; the path is best-effort
-    /// metadata and is `None` for other mapped sections.
+    /// metadata and is `None` for other mapped sections. The in-process local
+    /// backends follow the same rules on Linux but never resolve Windows
+    /// region paths (local Windows regions always report `None`).
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()

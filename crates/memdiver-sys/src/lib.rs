@@ -211,6 +211,19 @@ pub struct Error {
     transferred: Option<usize>,
 }
 
+impl From<std::io::Error> for Error {
+    fn from(value: std::io::Error) -> Self {
+        #[cfg(target_os = "linux")]
+        {
+            linux::classify_io_error(value)
+        }
+        #[cfg(windows)]
+        {
+            windows::classify_io_error(value)
+        }
+    }
+}
+
 impl Error {
     pub(crate) fn new(kind: ErrorKind, raw_code: Option<i32>, message: impl Into<String>) -> Self {
         Self {

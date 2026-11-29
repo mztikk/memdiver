@@ -49,6 +49,7 @@ version = "0.3.0"
 dependencies = [
  "memdiver-core",
  "memdiver-image",
+ "memdiver-local",
 ]
 
 [[package]]
@@ -76,6 +77,16 @@ version = "0.3.0"
 dependencies = [
  "libc",
  "memdiver",
+ "windows-sys",
+]
+
+[[package]]
+name = "memdiver-local"
+version = "0.3.0"
+dependencies = [
+ "bytemuck",
+ "memdiver-core",
+ "memdiver-sys",
  "windows-sys",
 ]
 

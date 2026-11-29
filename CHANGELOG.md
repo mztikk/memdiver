@@ -9,6 +9,9 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- New `memdiver-local` crate implements in-process `ProcessSelf`, cached
+  `Direct` and i686 Windows `Guarded` read modes, raw typed/volatile accessors,
+  scoped code writes and generic `RegionCache`/`SnapshotMemory` helpers.
 - Object-safe `Memory` trait with allocation-free caller-buffer `read_into`,
   scoped-code `write_code`, region queries and `MemoryExt` typed `Pod`/pointer/
   chain/string helpers. `Process` implements the trait; a `testing` feature

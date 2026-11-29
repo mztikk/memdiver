@@ -29,6 +29,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_ToolHelp",
+    # Required by memdiver-local's i686 guarded copy: windows-sys gates
+    # AddVectoredExceptionHandler and EXCEPTION_POINTERS behind this feature.
+    "Win32_System_Kernel",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
@@ -37,6 +40,7 @@ windows-sys = { version = "0.59", features = [
 
 memdiver-core = { path = "crates/memdiver-core", version = "0.3.0" }
 memdiver-image = { path = "crates/memdiver-image", version = "0.3.0" }
+memdiver-local = { path = "crates/memdiver-local", version = "0.3.0" }
 memdiver-sys = { path = "crates/memdiver-sys", version = "0.3.0" }
 memdiver = { path = "crates/memdiver", version = "0.3.0" }
 

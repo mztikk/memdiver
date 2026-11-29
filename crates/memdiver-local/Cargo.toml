@@ -1,0 +1,26 @@
+[package]
+name = "memdiver-local"
+description = "In-process memory backends with direct, guarded and current-process reads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+bytemuck.workspace = true
+memdiver-core.workspace = true
+memdiver-sys.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+memdiver-core = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

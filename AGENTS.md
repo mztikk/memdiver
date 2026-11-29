@@ -36,6 +36,7 @@ Never merge or commit:
 ```text
 memdiver (façade, examples)  ->  memdiver-core (safe API)  ->  memdiver-sys (OS)
                              ->  memdiver-image (PE32/PE32+ parser)
+                             ->  memdiver-local (in-process, unsafe allowed)
 memdiver-integration-tests   ->  memdiver (public API only)
 ```
 
@@ -52,6 +53,9 @@ Dependency direction is strictly one-way.
 * `crates/memdiver-image` owns bounds-checked PE32/PE32+ parsing over borrowed
   file and loaded-image bytes. It is `#![forbid(unsafe_code)]` and performs no
   I/O or platform FFI.
+* `crates/memdiver-local` owns in-process current/direct/guarded access and raw
+  typed local accessors. It may contain `unsafe` with `// SAFETY:` comments and
+  delegates OS mechanism details to `memdiver-sys` where practical.
 * `crates/memdiver` re-exports the public API and holds user-facing
   documentation and examples.
 * `crates/memdiver-integration-tests` contains the fixture binary and tests that

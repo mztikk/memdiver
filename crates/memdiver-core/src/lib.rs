@@ -17,6 +17,7 @@
 //! | Scoped code write | plain `/proc/<pid>/mem` write (no protection change) | per-page `VirtualProtectEx` + `WriteProcessMemory` + restore |
 //! | Typed values | yes | yes |
 //! | Generic `Memory` / `MemoryExt` access | object-safe, allocation-free reads | object-safe, allocation-free reads |
+//! | In-process backends (`memdiver-local`) | ProcessSelf/Direct | ProcessSelf/Direct/Guarded (i686 only) |
 //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
 //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
 //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |

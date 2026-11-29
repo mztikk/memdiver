@@ -72,6 +72,7 @@
 //! * `memdiver` — this façade and user-facing documentation.
 //! * `memdiver-core` — platform-independent safe API.
 //! * `memdiver-image` — borrowed PE32/PE32+ file and loaded-image parsing.
+//! * `memdiver-local` — in-process ProcessSelf/Direct/Guarded memory backends.
 //! * `memdiver-sys` — audited operating-system bindings and `unsafe` code.
 //!
 //! [`Process`]: crate::Process
@@ -80,6 +81,7 @@
 #![forbid(unsafe_code)]
 
 pub use memdiver_image as image;
+pub use memdiver_local as local;
 
 #[cfg(feature = "testing")]
 pub use memdiver_core::testing;
