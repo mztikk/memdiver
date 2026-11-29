@@ -68,7 +68,7 @@ impl Process {
     }
 }
 
-fn read_c_string_with<F>(
+pub(crate) fn read_c_string_with<F>(
     pid: u32,
     address: Address,
     max_bytes: usize,
@@ -138,7 +138,7 @@ where
     Ok(result)
 }
 
-fn read_utf16_string_with<F>(
+pub(crate) fn read_utf16_string_with<F>(
     pid: u32,
     address: Address,
     max_units: usize,

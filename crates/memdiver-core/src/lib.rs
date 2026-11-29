@@ -16,6 +16,7 @@
 //! | Read / write bytes | `pread` / `pwrite` on `/proc/<pid>/mem` | `ReadProcessMemory` / `WriteProcessMemory` |
 //! | Scoped code write | plain `/proc/<pid>/mem` write (no protection change) | per-page `VirtualProtectEx` + `WriteProcessMemory` + restore |
 //! | Typed values | yes | yes |
+//! | Generic `Memory` / `MemoryExt` access | object-safe, allocation-free reads | object-safe, allocation-free reads |
 //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
 //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
 //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
@@ -68,6 +69,7 @@ mod address;
 mod batch;
 mod error;
 mod exports;
+mod memory;
 mod module;
 mod pattern;
 mod pointer;
@@ -78,14 +80,18 @@ mod region;
 mod scan;
 mod signature;
 mod strings;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod value;
 mod wait;
 
 pub use address::Address;
 pub use error::{Error, Result};
 pub use exports::Export;
+pub use memory::{Memory, MemoryExt};
 pub use module::{Module, ModuleMap};
 pub use pattern::{FindError, Pattern, ScanOptions};
+pub use pointer::CycleCheck;
 pub use privilege::enable_debug_privilege;
 pub use process::{Process, ProcessAccess};
 pub use process_info::ProcessInfo;

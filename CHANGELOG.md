@@ -9,6 +9,11 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- Object-safe `Memory` trait with allocation-free caller-buffer `read_into`,
+  scoped-code `write_code`, region queries and `MemoryExt` typed `Pod`/pointer/
+  chain/string helpers. `Process` implements the trait; a `testing` feature
+  supplies sparse `BufferMemory`, injected read faults and counters, while
+  ungated `CycleCheck` supports production linked-node walks.
 - Generic `Signature`/`Resolve`/`SectionFilter` resolution ports SenLoom's six
   checked address rules and Grimoire's unique-and-expected-RVA evidence policy
   over PE file or loaded bytes, with live `Process` module resolution.

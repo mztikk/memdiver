@@ -180,6 +180,33 @@ pub enum Error {
         len: usize,
     },
 
+    /// A generic memory backend reported a range-level failure.
+    ///
+    /// This represents test doubles and in-process backends whose failure is
+    /// structural rather than an operating-system call.
+    #[error("memory operation on {len} bytes at {address} in process {pid} failed: {reason}")]
+    MemoryRange {
+        /// PID associated with the backend (`0` for a synthetic memory).
+        pid: u32,
+        /// Address that was being accessed.
+        address: Address,
+        /// Number of bytes requested.
+        len: usize,
+        /// Description of the structural failure.
+        reason: String,
+    },
+
+    /// A bounded string had no terminator within its search limit.
+    #[error("string at {address} in process {pid} is not terminated within {max_length} bytes")]
+    UnterminatedString {
+        /// PID associated with the backend (`0` for a synthetic memory).
+        pid: u32,
+        /// Address that was being read.
+        address: Address,
+        /// Maximum number of bytes or units searched.
+        max_length: usize,
+    },
+
     /// The operation requires a non-empty range.
     #[error(
         "{operation} at {address} in process {pid} requires a non-empty range, but the length was {len}"

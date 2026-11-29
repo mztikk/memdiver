@@ -20,7 +20,7 @@ libc.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-memdiver.workspace = true
+memdiver = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

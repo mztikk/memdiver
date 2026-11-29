@@ -81,9 +81,12 @@
 
 pub use memdiver_image as image;
 
+#[cfg(feature = "testing")]
+pub use memdiver_core::testing;
+
 pub use memdiver_core::{
-    Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,
-    PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap,
-    Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter, Signature, SignatureError,
-    SignatureMatch, enable_debug_privilege, scan_image,
+    Address, CycleCheck, Error, Export, FindError, Memory, MemoryExt, Module, ModuleMap, OsError,
+    OsErrorKind, Pattern, PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region,
+    RegionKind, RegionMap, Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter,
+    Signature, SignatureError, SignatureMatch, enable_debug_privilege, scan_image,
 };

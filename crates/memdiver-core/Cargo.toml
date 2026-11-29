@@ -11,6 +11,9 @@ keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
 
+[features]
+testing = []
+
 [dependencies]
 bytemuck.workspace = true
 goblin.workspace = true

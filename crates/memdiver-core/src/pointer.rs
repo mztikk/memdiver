@@ -77,7 +77,55 @@ impl Process {
     }
 }
 
-fn checked_pointer_add(width: PointerWidth, pointer: Address, offset: u64) -> Option<Address> {
+/// Brent's cycle detection for hot linked-node walks.
+///
+/// It reports a repeated nonzero node within twice the cycle's length without
+/// storing every visited node. Zero is the walk terminator and is treated as
+/// already seen; callers should stop before recording it.
+#[derive(Debug, Clone, Copy)]
+pub struct CycleCheck {
+    marker: u64,
+    span: usize,
+    steps: usize,
+}
+
+impl CycleCheck {
+    /// Creates a detector with no visited nodes.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            marker: 0,
+            span: 1,
+            steps: 0,
+        }
+    }
+
+    /// Records one nonzero `node`, returning `true` when the walk repeats.
+    pub fn repeats(&mut self, node: u64) -> bool {
+        if node == self.marker {
+            return true;
+        }
+        self.steps += 1;
+        if self.steps == self.span {
+            self.marker = node;
+            self.span = self.span.saturating_mul(2);
+            self.steps = 0;
+        }
+        false
+    }
+}
+
+impl Default for CycleCheck {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub(crate) fn checked_pointer_add(
+    width: PointerWidth,
+    pointer: Address,
+    offset: u64,
+) -> Option<Address> {
     let limit = match width {
         PointerWidth::Bits32 => u64::from(u32::MAX),
         PointerWidth::Bits64 => u64::MAX,
@@ -92,6 +140,31 @@ fn checked_pointer_add(width: PointerWidth, pointer: Address, offset: u64) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cycle_check_finds_every_cycle_and_passes_a_chain() {
+        let mut check = CycleCheck::new();
+        assert!((1..=1000_u64).all(|node| !check.repeats(node)));
+        for prefix in 0..20_u64 {
+            for cycle in 1..40_u64 {
+                let mut check = CycleCheck::new();
+                let node = |step: u64| {
+                    if step < prefix {
+                        step + 1
+                    } else {
+                        1000 + (step - prefix) % cycle
+                    }
+                };
+                let bound = 2 * prefix.max(cycle) + cycle + 2;
+                let found = (0..bound).find(|step| check.repeats(node(*step)));
+                let found = found.unwrap_or_else(|| panic!("prefix {prefix} cycle {cycle}"));
+                assert!(
+                    found >= prefix + cycle,
+                    "prefix {prefix} cycle {cycle}: {found}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn pointer_width_bytes() {

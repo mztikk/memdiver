@@ -1,0 +1,3088 @@
+# review snapshot: md-p4-memory-trait
+# base commit: 14e805903c17212924bcee5acc770663173f487e
+# branch: main
+
+## changed files (status)
+M	CHANGELOG.md
+M	README.md
+M	STATUS.md
+M	crates/memdiver-core/Cargo.toml
+M	crates/memdiver-core/src/address.rs
+M	crates/memdiver-core/src/error.rs
+M	crates/memdiver-core/src/lib.rs
+A	crates/memdiver-core/src/memory.rs
+M	crates/memdiver-core/src/pointer.rs
+M	crates/memdiver-core/src/strings.rs
+A	crates/memdiver-core/src/testing.rs
+M	crates/memdiver-integration-tests/Cargo.toml
+A	crates/memdiver-integration-tests/tests/memory_trait.rs
+M	crates/memdiver/Cargo.toml
+M	crates/memdiver/src/lib.rs
+M	docs/extraction/DECISION_LOG.md
+A	reports/md-p4-memory-trait/parity.md
+A	reports/md-p4-memory-trait/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
++[features]
++testing = []
+-memdiver.workspace = true
++memdiver = { workspace = true, features = ["testing"] }
++[features]
++default = []
++testing = ["memdiver-core/testing"]
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6300ff8..c8bf909 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,11 @@ version is bumped for backwards-incompatible changes.
+ 
+ ### Added
+ 
++- Object-safe `Memory` trait with allocation-free caller-buffer `read_into`,
++  scoped-code `write_code`, region queries and `MemoryExt` typed `Pod`/pointer/
++  chain/string helpers. `Process` implements the trait; a `testing` feature
++  supplies sparse `BufferMemory`, injected read faults and counters, while
++  ungated `CycleCheck` supports production linked-node walks.
+ - Generic `Signature`/`Resolve`/`SectionFilter` resolution ports SenLoom's six
+   checked address rules and Grimoire's unique-and-expected-RVA evidence policy
+   over PE file or loaded bytes, with live `Process` module resolution.
+diff --git a/README.md b/README.md
+index 4c64958..037f15d 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ in CI).
+ | Write bytes at an address | yes | yes |
+ | Scoped code write with protection restore | yes | yes |
+ | Typed `Pod` reads and writes (unaligned safe) | yes | yes |
++| Object-safe `Memory` trait and `MemoryExt` typed helpers | yes | yes |
+ | Enumerate committed memory regions | yes | yes |
+ | Look up the region containing an address | yes | yes |
+ | Enumerate loaded modules | yes | yes |
+@@ -235,6 +236,9 @@ fn main() -> Result<(), memdiver::Error> {
+ | `enable_debug_privilege()` | Opt-in Windows `SeDebugPrivilege` helper (Linux: unsupported). |
+ | `Process::protect` | Change page protection (Windows only). |
+ | `Address` | `u64` target address with checked arithmetic and hex formatting. |
++| `Memory`, `MemoryExt` | Object-safe caller-buffer memory access with typed `Pod`, pointer, chain and bounded string helpers; `Process` implements it. |
++| `memdiver::testing::{BufferMemory, BufferRegion, ReadFault}` (`testing` feature) | Sparse deterministic memory with injected read faults/short reads and transfer counters. |
++| `CycleCheck` | Allocation-free Brent cycle detection for hot linked-node walks. |
+ | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
+ | `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
+ | `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
+diff --git a/STATUS.md b/STATUS.md
+index 559ba0f..726ffc5 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `90907b9` (`feat: add safe PE image parser`).
+-- Previous review task: `md-p2-image` (APPROVED).
+-- Current phase: P3 (`md-p3-signature`).
+-- Completed phases: setup, P1, P2.
++- Previous pushed commit: `14e8059` (`feat: resolve PE signatures safely`).
++- Previous review task: `md-p3-signature` (APPROVED).
++- Current phase: P4 (`md-p4-memory-trait`).
++- Completed phases: setup, P1, P2, P3.
+ - Active constraints: source repositories are read-only; every commit requires a blocking extraction review; no crates.io publishing.
+diff --git a/crates/memdiver-core/Cargo.toml b/crates/memdiver-core/Cargo.toml
+index c06e02a..30d8f7e 100644
+--- a/crates/memdiver-core/Cargo.toml
++++ b/crates/memdiver-core/Cargo.toml
+@@ -11,6 +11,9 @@ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+ 
++[features]
++testing = []
++
+ [dependencies]
+ bytemuck.workspace = true
+ goblin.workspace = true
+diff --git a/crates/memdiver-core/src/address.rs b/crates/memdiver-core/src/address.rs
+index 0f570cf..db8ad2f 100644
+--- a/crates/memdiver-core/src/address.rs
++++ b/crates/memdiver-core/src/address.rs
+@@ -49,6 +49,29 @@ impl Address {
+             None => None,
+         }
+     }
++
++    /// Converts to a `usize` when the value fits the host address width.
++    ///
++    /// A 32-bit consumer can hold full 32-bit game addresses and rejects a
++    /// remote 64-bit address instead of silently truncating it.
++    #[must_use]
++    pub const fn to_usize(self) -> Option<usize> {
++        if self.0 > usize::MAX as u64 {
++            None
++        } else {
++            Some(self.0 as usize)
++        }
++    }
++
++    /// Converts to a `u32` when the value fits 32 bits.
++    #[must_use]
++    pub const fn to_u32(self) -> Option<u32> {
++        if self.0 > u32::MAX as u64 {
++            None
++        } else {
++            Some(self.0 as u32)
++        }
++    }
+ }
+ 
+ impl fmt::Display for Address {
+@@ -75,6 +98,12 @@ impl From<usize> for Address {
+     }
+ }
+ 
++impl From<u32> for Address {
++    fn from(value: u32) -> Self {
++        Self(u64::from(value))
++    }
++}
++
+ impl From<Address> for u64 {
+     fn from(address: Address) -> Self {
+         address.0
+@@ -97,9 +126,22 @@ mod tests {
+         let value = Address::from(42usize);
+         assert_eq!(value.get(), 42);
+         assert_eq!(u64::from(value), 42);
++        assert_eq!(Address::from(42_u32).get(), 42);
+         assert!(Address::default().is_null());
+     }
+ 
++    #[test]
++    fn checked_host_width_conversions_reject_truncation() {
++        assert_eq!(Address::new(42).to_usize(), Some(42));
++        assert_eq!(Address::new(42).to_u32(), Some(42));
++        assert_eq!(Address::new(u64::from(u32::MAX)).to_u32(), Some(u32::MAX));
++        assert_eq!(Address::new(u64::from(u32::MAX) + 1).to_u32(), None);
++        assert_eq!(Address::new(usize::MAX as u64).to_usize(), Some(usize::MAX));
++        if size_of::<usize>() == 4 {
++            assert_eq!(Address::new(u64::from(u32::MAX) + 1).to_usize(), None);
++        }
++    }
++
+     #[test]
+     fn checked_arithmetic_reports_overflow() {
+         assert_eq!(
+diff --git a/crates/memdiver-core/src/error.rs b/crates/memdiver-core/src/error.rs
+index 11d740a..0445f98 100644
+--- a/crates/memdiver-core/src/error.rs
++++ b/crates/memdiver-core/src/error.rs
+@@ -180,6 +180,33 @@ pub enum Error {
+         len: usize,
+     },
+ 
++    /// A generic memory backend reported a range-level failure.
++    ///
++    /// This represents test doubles and in-process backends whose failure is
++    /// structural rather than an operating-system call.
++    #[error("memory operation on {len} bytes at {address} in process {pid} failed: {reason}")]
++    MemoryRange {
++        /// PID associated with the backend (`0` for a synthetic memory).
++        pid: u32,
++        /// Address that was being accessed.
++        address: Address,
++        /// Number of bytes requested.
++        len: usize,
++        /// Description of the structural failure.
++        reason: String,
++    },
++
++    /// A bounded string had no terminator within its search limit.
++    #[error("string at {address} in process {pid} is not terminated within {max_length} bytes")]
++    UnterminatedString {
++        /// PID associated with the backend (`0` for a synthetic memory).
++        pid: u32,
++        /// Address that was being read.
++        address: Address,
++        /// Maximum number of bytes or units searched.
++        max_length: usize,
++    },
++
+     /// The operation requires a non-empty range.
+     #[error(
+         "{operation} at {address} in process {pid} requires a non-empty range, but the length was {len}"
+diff --git a/crates/memdiver-core/src/lib.rs b/crates/memdiver-core/src/lib.rs
+index ddf8144..c31051e 100644
+--- a/crates/memdiver-core/src/lib.rs
++++ b/crates/memdiver-core/src/lib.rs
+@@ -16,6 +16,7 @@
+ //! | Read / write bytes | `pread` / `pwrite` on `/proc/<pid>/mem` | `ReadProcessMemory` / `WriteProcessMemory` |
+ //! | Scoped code write | plain `/proc/<pid>/mem` write (no protection change) | per-page `VirtualProtectEx` + `WriteProcessMemory` + restore |
+ //! | Typed values | yes | yes |
++//! | Generic `Memory` / `MemoryExt` access | object-safe, allocation-free reads | object-safe, allocation-free reads |
+ //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
+ //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
+ //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
+@@ -68,6 +69,7 @@ mod address;
+ mod batch;
+ mod error;
+ mod exports;
++mod memory;
+ mod module;
+ mod pattern;
+ mod pointer;
+@@ -78,14 +80,18 @@ mod region;
+ mod scan;
+ mod signature;
+ mod strings;
++#[cfg(feature = "testing")]
++pub mod testing;
+ mod value;
+ mod wait;
+ 
+ pub use address::Address;
+ pub use error::{Error, Result};
+ pub use exports::Export;
++pub use memory::{Memory, MemoryExt};
+ pub use module::{Module, ModuleMap};
+ pub use pattern::{FindError, Pattern, ScanOptions};
++pub use pointer::CycleCheck;
+ pub use privilege::enable_debug_privilege;
+ pub use process::{Process, ProcessAccess};
+ pub use process_info::ProcessInfo;
+diff --git a/crates/memdiver-core/src/memory.rs b/crates/memdiver-core/src/memory.rs
+new file mode 100644
+index 0000000..4012fd3
+--- /dev/null
++++ b/crates/memdiver-core/src/memory.rs
+@@ -0,0 +1,449 @@
++//! Generic in-process and external-process memory access.
++//!
++//! [`Memory`] is the object-safe boundary used by generic consumers:
++//! `&dyn Memory` can be passed through tables and test doubles while concrete
++//! generic callers monomorphize without dynamic dispatch. [`MemoryExt`] adds
++//! typed `Pod`, pointer and string helpers whose `read_into` paths fill
++//! caller-owned buffers without allocating per read.
++
++use bytemuck::Pod;
++use memdiver_sys::PointerWidth;
++
++use crate::pointer::checked_pointer_add;
++use crate::strings::{read_c_string_with, read_utf16_string_with};
++use crate::{Address, Error, Process, Region, Result};
++
++/// Read, write and region-query access to one memory.
++///
++/// Implementations must fill the complete requested buffer or return an
++/// error; silent short transfers are not allowed. Errors should retain the
++/// backend's raw platform error where one exists.
++pub trait Memory: Send + Sync {
++    /// Returns the associated process id, or `0` for a synthetic memory.
++    fn pid(&self) -> u32 {
++        0
++    }
++
++    /// Copies `buffer.len()` bytes at `address` into `buffer`.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error`] when the complete range is not readable.
++    fn read(&self, address: Address, buffer: &mut [u8]) -> Result<()>;
++
++    /// Fills a caller-owned buffer without allocating a per-read vector.
++    ///
++    /// The default is a direct [`Memory::read`] call. Backends with a
++    /// lower-cost caller-buffer path should override it.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`Memory::read`].
++    fn read_into(&self, address: Address, buffer: &mut [u8]) -> Result<()> {
++        self.read(address, buffer)
++    }
++
++    /// Copies `bytes` at `address`.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error`] when the complete range is not writable.
++    fn write(&self, address: Address, bytes: &[u8]) -> Result<()>;
++
++    /// Writes instruction bytes at `address`.
++    ///
++    /// The default is an ordinary [`Memory::write`]. Backends whose platform
++    /// protects code pages should override it with a scoped code write.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error`] when the complete range cannot be written.
++    fn write_code(&self, address: Address, bytes: &[u8]) -> Result<()> {
++        self.write(address, bytes)
++    }
++
++    /// Returns the region containing `address`, if any.
++    ///
++    /// `Process` currently re-enumerates its region snapshot on each call;
++    /// callers needing repeated lookups should use [`Process::regions`] once.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error`] when the backend cannot query regions.
++    fn query(&self, address: Address) -> Result<Option<Region>>;
++
++    /// Returns every mapped region as a sorted snapshot.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error`] when the backend cannot enumerate regions.
++    fn regions(&self) -> Result<Vec<Region>>;
++
++    /// Returns `true` when every byte in the range is readable.
++    ///
++    /// The default returns `true` for an empty range, then checks
++    /// [`Memory::query`] for every covering region and returns `false` for an
++    /// overflowing, unmapped or non-readable range. Backends with a faster
++    /// predicate should override it.
++    fn is_readable(&self, address: Address, length: usize) -> bool {
++        if length == 0 {
++            return true;
++        }
++        let last = match length
++            .checked_sub(1)
++            .and_then(|offset| address.checked_add(offset as u64))
++        {
++            Some(last) => last,
++            None => return false,
++        };
++        let mut cursor = address;
++        while cursor <= last {
++            let Ok(Some(region)) = self.query(cursor) else {
++                return false;
++            };
++            if !region.is_readable() {
++                return false;
++            }
++            let region_end = region.end();
++            if region_end <= cursor {
++                return false;
++            }
++            if region_end > last {
++                return true;
++            }
++            cursor = region_end;
++        }
++        true
++    }
++}
++
++/// Typed and allocating convenience helpers for every [`Memory`].
++///
++/// Every typed read writes into local stack storage and then copies from a
++/// caller-owned buffer; no reference is created into foreign memory and no
++/// target alignment is required.
++pub trait MemoryExt: Memory {
++    /// Allocates and reads exactly `len` bytes.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error::Allocation`] or the same errors as [`Memory::read`].
++    fn read_bytes(&self, address: Address, len: usize) -> Result<Vec<u8>> {
++        if len == 0 {
++            return Ok(Vec::new());
++        }
++        let mut bytes = Vec::new();
++        bytes
++            .try_reserve_exact(len)
++            .map_err(|source| Error::Allocation { len, source })?;
++        bytes.resize(len, 0);
++        self.read_into(address, &mut bytes)?;
++        Ok(bytes)
++    }
++
++    /// Reads one plain-old-data value without requiring target alignment.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`Memory::read`]. A zero-sized value returns
++    /// without accessing the memory.
++    fn read_value<T: Pod>(&self, address: Address) -> Result<T> {
++        if size_of::<T>() == 0 {
++            return Ok(T::zeroed());
++        }
++        let mut value = T::zeroed();
++        self.read_into(address, bytemuck::bytes_of_mut(&mut value))?;
++        Ok(value)
++    }
++
++    /// Writes one plain-old-data value without requiring target alignment.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`Memory::write`]. A zero-sized value is a
++    /// no-op.
++    fn write_value<T: Pod>(&self, address: Address, value: T) -> Result<()> {
++        if size_of::<T>() == 0 {
++            return Ok(());
++        }
++        self.write(address, bytemuck::bytes_of(&value))
++    }
++
++    /// Reads a fixed-size byte array through [`Memory::read_into`].
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`Memory::read`].
++    fn read_array<const N: usize>(&self, address: Address) -> Result<[u8; N]> {
++        let mut bytes = [0_u8; N];
++        self.read_into(address, &mut bytes)?;
++        Ok(bytes)
++    }
++
++    /// Reads one byte.
++    fn read_u8(&self, address: Address) -> Result<u8> {
++        Ok(self.read_array::<1>(address)?[0])
++    }
++
++    /// Reads a little-endian `u16`.
++    fn read_u16(&self, address: Address) -> Result<u16> {
++        Ok(u16::from_le_bytes(self.read_array(address)?))
++    }
++
++    /// Reads a little-endian `u32`.
++    fn read_u32(&self, address: Address) -> Result<u32> {
++        Ok(u32::from_le_bytes(self.read_array(address)?))
++    }
++
++    /// Reads a little-endian `i32`.
++    fn read_i32(&self, address: Address) -> Result<i32> {
++        Ok(self.read_u32(address)? as i32)
++    }
++
++    /// Reads a little-endian `u64`.
++    fn read_u64(&self, address: Address) -> Result<u64> {
++        Ok(u64::from_le_bytes(self.read_array(address)?))
++    }
++
++    /// Reads the bits of a little-endian `f32`.
++    fn read_f32(&self, address: Address) -> Result<f32> {
++        Ok(f32::from_bits(self.read_u32(address)?))
++    }
++
++    /// Writes one byte.
++    fn write_u8(&self, address: Address, value: u8) -> Result<()> {
++        self.write(address, &[value])
++    }
++
++    /// Writes a little-endian `u16`.
++    fn write_u16(&self, address: Address, value: u16) -> Result<()> {
++        self.write(address, &value.to_le_bytes())
++    }
++
++    /// Writes a little-endian `u32`.
++    fn write_u32(&self, address: Address, value: u32) -> Result<()> {
++        self.write(address, &value.to_le_bytes())
++    }
++
++    /// Writes a little-endian `i32`.
++    fn write_i32(&self, address: Address, value: i32) -> Result<()> {
++        self.write_u32(address, value as u32)
++    }
++
++    /// Writes a little-endian `u64`.
++    fn write_u64(&self, address: Address, value: u64) -> Result<()> {
++        self.write(address, &value.to_le_bytes())
++    }
++
++    /// Writes the bits of a little-endian `f32`.
++    fn write_f32(&self, address: Address, value: f32) -> Result<()> {
++        self.write_u32(address, value.to_bits())
++    }
++
++    /// Reads a pointer of the target's width.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`MemoryExt::read_value`].
++    fn read_pointer(&self, address: Address, width: PointerWidth) -> Result<Address> {
++        match width {
++            PointerWidth::Bits32 => self
++                .read_u32(address)
++                .map(|value| Address::new(u64::from(value))),
++            PointerWidth::Bits64 => self.read_u64(address).map(Address::new),
++        }
++    }
++
++    /// Resolves a pointer chain with each offset applied after one dereference.
++    ///
++    /// An empty offset slice returns `base`. A null pointer or width overflow
++    /// fails closed.
++    ///
++    /// # Errors
++    ///
++    /// Returns read errors, [`Error::PointerChainNull`] or
++    /// [`Error::PointerChainOverflow`].
++    fn resolve_pointer_chain(
++        &self,
++        base: Address,
++        offsets: &[u64],
++        width: PointerWidth,
++    ) -> Result<Address> {
++        let mut current = base;
++        for offset in offsets {
++            let pointer = self.read_pointer(current, width)?;
++            if pointer.is_null() {
++                return Err(Error::PointerChainNull {
++                    pid: self.pid(),
++                    address: current,
++                });
++            }
++            current = checked_pointer_add(width, pointer, *offset).ok_or(
++                Error::PointerChainOverflow {
++                    pid: self.pid(),
++                    address: pointer,
++                    offset: *offset,
++                },
++            )?;
++        }
++        Ok(current)
++    }
++
++    /// Reads a NUL-terminated byte string and returns it without decoding.
++    ///
++    /// At most `max_bytes` bytes are read. The result excludes the NUL and
++    /// retains a readable prefix when a later mapping ends.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`Memory::read`] on the first inaccessible
++    /// chunk, or [`Error::InvalidLength`] when `max_bytes` is zero.
++    fn read_c_bytes(&self, address: Address, max_bytes: usize) -> Result<Vec<u8>> {
++        if max_bytes == 0 {
++            return Err(Error::InvalidLength {
++                pid: self.pid(),
++                operation: "MemoryExt::read_c_bytes",
++                address,
++                len: 0,
++            });
++        }
++        read_c_string_with(self.pid(), address, max_bytes, |at, buffer| {
++            self.read_into(at, buffer)
++        })
++    }
++
++    /// Strictly reads at most `max_length` bytes and rejects an absent NUL.
++    ///
++    /// Unlike [`MemoryExt::read_c_bytes`], the result is an error when no
++    /// terminator occurs inside the complete requested window.
++    ///
++    /// # Errors
++    ///
++    /// Returns read errors, [`Error::UnterminatedString`], or
++    /// [`Error::InvalidLength`] when `max_length` is zero.
++    fn read_c_bytes_strict(&self, address: Address, max_length: usize) -> Result<Vec<u8>> {
++        if max_length == 0 {
++            return Err(Error::InvalidLength {
++                pid: self.pid(),
++                operation: "MemoryExt::read_c_bytes_strict",
++                address,
++                len: 0,
++            });
++        }
++        let bytes = self.read_bytes(address, max_length)?;
++        match bytes.iter().position(|byte| *byte == 0) {
++            Some(position) => Ok(bytes[..position].to_vec()),
++            None => Err(Error::UnterminatedString {
++                pid: self.pid(),
++                address,
++                max_length,
++            }),
++        }
++    }
++
++    /// Reads and lossily decodes a bounded C string.
++    ///
++    /// # Errors
++    ///
++    /// Returns the same errors as [`MemoryExt::read_c_bytes`].
++    fn read_c_string(&self, address: Address, max_bytes: usize) -> Result<String> {
++        let bytes = self.read_c_bytes(address, max_bytes)?;
++        Ok(String::from_utf8_lossy(&bytes).into_owned())
++    }
++
++    /// Reads and lossily decodes a bounded UTF-16LE string.
++    ///
++    /// # Errors
++    ///
++    /// Returns read errors, [`Error::AddressRange`] or [`Error::Allocation`].
++    fn read_utf16_string(&self, address: Address, max_units: usize) -> Result<String> {
++        read_utf16_string_with(self.pid(), address, max_units, |at, buffer| {
++            self.read_into(at, buffer)
++        })
++    }
++}
++
++impl<T: Memory + ?Sized> MemoryExt for T {}
++
++impl Memory for Process {
++    fn pid(&self) -> u32 {
++        Process::pid(self)
++    }
++
++    fn read(&self, address: Address, buffer: &mut [u8]) -> Result<()> {
++        Process::read(self, address, buffer)
++    }
++
++    fn write(&self, address: Address, bytes: &[u8]) -> Result<()> {
++        Process::write(self, address, bytes)
++    }
++
++    fn write_code(&self, address: Address, bytes: &[u8]) -> Result<()> {
++        Process::write_code(self, address, bytes)
++    }
++
++    fn query(&self, address: Address) -> Result<Option<Region>> {
++        Process::region_at(self, address)
++    }
++
++    fn regions(&self) -> Result<Vec<Region>> {
++        Process::regions(self)
++    }
++
++    fn is_readable(&self, address: Address, length: usize) -> bool {
++        if length == 0 {
++            return true;
++        }
++        let Ok(regions) = Process::regions(self) else {
++            return false;
++        };
++        let last = match length
++            .checked_sub(1)
++            .and_then(|offset| address.checked_add(offset as u64))
++        {
++            Some(last) => last,
++            None => return false,
++        };
++        let mut cursor = address;
++        while cursor <= last {
++            let Some(region) = regions.iter().find(|region| region.contains(cursor)) else {
++                return false;
++            };
++            if !region.is_readable() {
++                return false;
++            }
++            let region_end = region.end();
++            if region_end <= cursor {
++                return false;
++            }
++            if region_end > last {
++                return true;
++            }
++            cursor = region_end;
++        }
++        true
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn memory_is_object_safe() {
++        fn use_memory(memory: &dyn Memory) -> bool {
++            memory.is_readable(Address::NULL, 0)
++        }
++        assert!(use_memory(
++            &Process::open(std::process::id()).expect("self process")
++        ));
++    }
++
++    #[test]
++    fn default_is_readable_handles_empty_and_overflowing_ranges() {
++        let process = Process::open(std::process::id()).expect("self process");
++        assert!(process.is_readable(Address::NULL, 0));
++        assert!(!process.is_readable(Address::new(u64::MAX), 2));
++        assert_eq!(process.pid(), std::process::id());
++    }
++}
+diff --git a/crates/memdiver-core/src/pointer.rs b/crates/memdiver-core/src/pointer.rs
+index 215a746..77a333e 100644
+--- a/crates/memdiver-core/src/pointer.rs
++++ b/crates/memdiver-core/src/pointer.rs
+@@ -77,7 +77,55 @@ impl Process {
+     }
+ }
+ 
+-fn checked_pointer_add(width: PointerWidth, pointer: Address, offset: u64) -> Option<Address> {
++/// Brent's cycle detection for hot linked-node walks.
++///
++/// It reports a repeated nonzero node within twice the cycle's length without
++/// storing every visited node. Zero is the walk terminator and is treated as
++/// already seen; callers should stop before recording it.
++#[derive(Debug, Clone, Copy)]
++pub struct CycleCheck {
++    marker: u64,
++    span: usize,
++    steps: usize,
++}
++
++impl CycleCheck {
++    /// Creates a detector with no visited nodes.
++    #[must_use]
++    pub const fn new() -> Self {
++        Self {
++            marker: 0,
++            span: 1,
++            steps: 0,
++        }
++    }
++
++    /// Records one nonzero `node`, returning `true` when the walk repeats.
++    pub fn repeats(&mut self, node: u64) -> bool {
++        if node == self.marker {
++            return true;
++        }
++        self.steps += 1;
++        if self.steps == self.span {
++            self.marker = node;
++            self.span = self.span.saturating_mul(2);
++            self.steps = 0;
++        }
++        false
++    }
++}
++
++impl Default for CycleCheck {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++pub(crate) fn checked_pointer_add(
++    width: PointerWidth,
++    pointer: Address,
++    offset: u64,
++) -> Option<Address> {
+     let limit = match width {
+         PointerWidth::Bits32 => u64::from(u32::MAX),
+         PointerWidth::Bits64 => u64::MAX,
+@@ -93,6 +141,31 @@ fn checked_pointer_add(width: PointerWidth, pointer: Address, offset: u64) -> Op
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn the_cycle_check_finds_every_cycle_and_passes_a_chain() {
++        let mut check = CycleCheck::new();
++        assert!((1..=1000_u64).all(|node| !check.repeats(node)));
++        for prefix in 0..20_u64 {
++            for cycle in 1..40_u64 {
++                let mut check = CycleCheck::new();
++                let node = |step: u64| {
++                    if step < prefix {
++                        step + 1
++                    } else {
++                        1000 + (step - prefix) % cycle
++                    }
++                };
++                let bound = 2 * prefix.max(cycle) + cycle + 2;
++                let found = (0..bound).find(|step| check.repeats(node(*step)));
++                let found = found.unwrap_or_else(|| panic!("prefix {prefix} cycle {cycle}"));
++                assert!(
++                    found >= prefix + cycle,
++                    "prefix {prefix} cycle {cycle}: {found}"
++                );
++            }
++        }
++    }
++
+     #[test]
+     fn pointer_width_bytes() {
+         assert_eq!(PointerWidth::Bits32.bytes(), 4);
+diff --git a/crates/memdiver-core/src/strings.rs b/crates/memdiver-core/src/strings.rs
+index 073c389..4dcd1a4 100644
+--- a/crates/memdiver-core/src/strings.rs
++++ b/crates/memdiver-core/src/strings.rs
+@@ -68,7 +68,7 @@ impl Process {
+     }
+ }
+ 
+-fn read_c_string_with<F>(
++pub(crate) fn read_c_string_with<F>(
+     pid: u32,
+     address: Address,
+     max_bytes: usize,
+@@ -138,7 +138,7 @@ where
+     Ok(result)
+ }
+ 
+-fn read_utf16_string_with<F>(
++pub(crate) fn read_utf16_string_with<F>(
+     pid: u32,
+     address: Address,
+     max_units: usize,
+diff --git a/crates/memdiver-core/src/testing.rs b/crates/memdiver-core/src/testing.rs
+new file mode 100644
+index 0000000..953f653
+--- /dev/null
++++ b/crates/memdiver-core/src/testing.rs
+@@ -0,0 +1,696 @@
++//! Deterministic in-memory [`Memory`] implementations for tests.
++//!
++//! [`BufferMemory`] has no game or process policy: tests map sparse regions,
++//! set protection, inject one-shot read failures or short transfers, and use
++//! it through exactly the same generic code as a live [`crate::Process`].
++
++use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
++
++use memdiver_sys::{RawRegion, RegionKind};
++
++use crate::memory::Memory;
++use crate::{Address, Error, Protection, Region, Result};
++
++/// A deterministic read fault consumed by the next exact matching read.
++///
++/// Matching faults are checked before mapping and protection, so tests can
++/// inject a failure even at an unmapped or non-readable range.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ReadFault {
++    /// The complete read fails as [`Error::MemoryRange`].
++    Fail,
++    /// The read transfers `completed` bytes and fails as
++    /// [`Error::PartialRead`].
++    ///
++    /// When the transferred prefix is mapped and readable, that prefix is
++    /// copied into the caller's buffer before the error, matching a real
++    /// partial Windows transfer.
++    Short {
++        /// Number of bytes copied before the failure.
++        completed: usize,
++    },
++}
++
++/// One mapped region supplied to [`BufferMemory::map_region`].
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct BufferRegion {
++    /// Region base address.
++    pub base: Address,
++    /// Initial bytes; the region's length is this buffer's length.
++    pub bytes: Vec<u8>,
++    /// Access protection.
++    pub protection: Protection,
++}
++
++#[derive(Debug)]
++struct RegionStore {
++    base: u64,
++    size: usize,
++    protection: Protection,
++    bytes: Vec<u8>,
++}
++
++#[derive(Debug)]
++struct Fault {
++    address: Address,
++    length: usize,
++    kind: ReadFault,
++}
++
++#[derive(Debug, Default)]
++struct Store {
++    regions: Vec<RegionStore>,
++    faults: Vec<Fault>,
++    reads: u64,
++    writes: u64,
++}
++
++/// A sparse, deterministic in-memory implementation of [`Memory`].
++#[derive(Debug)]
++pub struct BufferMemory {
++    pid: u32,
++    store: RwLock<Store>,
++}
++
++impl BufferMemory {
++    /// Creates an empty sparse memory with process id `0`.
++    #[must_use]
++    pub fn empty() -> Self {
++        Self::with_pid(0)
++    }
++
++    /// Creates an empty sparse memory associated with `pid`.
++    #[must_use]
++    pub fn with_pid(pid: u32) -> Self {
++        Self {
++            pid,
++            store: RwLock::new(Store::default()),
++        }
++    }
++
++    /// Creates a zero-filled writable region of `size` bytes at `base`.
++    #[must_use]
++    pub fn new(base: Address, size: usize) -> Self {
++        Self::from_bytes(base, vec![0; size])
++    }
++
++    /// Creates a writable region initialized from `bytes`.
++    #[must_use]
++    pub fn from_bytes(base: Address, bytes: Vec<u8>) -> Self {
++        let mut store = Store::default();
++        store.regions.push(RegionStore {
++            base: base.get(),
++            size: bytes.len(),
++            protection: Protection::READ | Protection::WRITE,
++            bytes,
++        });
++        Self {
++            pid: 0,
++            store: RwLock::new(store),
++        }
++    }
++
++    /// Maps one additional sparse region.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error::InvalidLength`] for an empty region and
++    /// [`Error::MemoryRange`] when the region overlaps an existing mapping or
++    /// its address range overflows.
++    pub fn map_region(&self, region: BufferRegion) -> Result<()> {
++        if region.bytes.is_empty() {
++            return Err(Error::InvalidLength {
++                pid: self.pid,
++                operation: "BufferMemory::map_region",
++                address: region.base,
++                len: 0,
++            });
++        }
++        let end = region
++            .base
++            .get()
++            .checked_add(region.bytes.len() as u64)
++            .ok_or_else(|| Error::MemoryRange {
++                pid: self.pid,
++                address: region.base,
++                len: region.bytes.len(),
++                reason: "mapped range overflows".to_owned(),
++            })?;
++        let mut store = self.write_store();
++        let overlaps = store.regions.iter().any(|mapped| {
++            let mapped_end = mapped.base.saturating_add(mapped.size as u64);
++            region.base.get() < mapped_end && mapped.base < end
++        });
++        if overlaps {
++            return Err(Error::MemoryRange {
++                pid: self.pid,
++                address: region.base,
++                len: region.bytes.len(),
++                reason: "mapped range overlaps an existing region".to_owned(),
++            });
++        }
++        store.regions.push(RegionStore {
++            base: region.base.get(),
++            size: region.bytes.len(),
++            protection: region.protection,
++            bytes: region.bytes,
++        });
++        store.regions.sort_by_key(|mapped| mapped.base);
++        Ok(())
++    }
++
++    /// Makes every current region read-only.
++    #[must_use]
++    pub fn read_only(self) -> Self {
++        {
++            let mut store = self.write_store();
++            for region in &mut store.regions {
++                region.protection = Protection::READ;
++            }
++        }
++        self
++    }
++
++    /// Sets the protection of one mapped region.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error::MemoryRange`] when no mapped region starts at `base`.
++    pub fn set_protection(&self, base: Address, protection: Protection) -> Result<()> {
++        let mut store = self.write_store();
++        let region = store
++            .regions
++            .iter_mut()
++            .find(|region| region.base == base.get())
++            .ok_or_else(|| Error::MemoryRange {
++                pid: self.pid,
++                address: base,
++                len: 1,
++                reason: "no mapped region starts at this address".to_owned(),
++            })?;
++        region.protection = protection;
++        Ok(())
++    }
++
++    /// Returns the first mapped base, if any.
++    #[must_use]
++    pub fn base(&self) -> Option<Address> {
++        self.read_store()
++            .regions
++            .first()
++            .map(|region| Address::new(region.base))
++    }
++
++    /// Returns the total mapped byte count.
++    #[must_use]
++    pub fn len(&self) -> usize {
++        self.read_store()
++            .regions
++            .iter()
++            .map(|region| region.size)
++            .sum()
++    }
++
++    /// Returns `true` when nothing is mapped.
++    #[must_use]
++    pub fn is_empty(&self) -> bool {
++        self.len() == 0
++    }
++
++    /// Returns the contents of all mapped regions in ascending base order.
++    #[must_use]
++    pub fn snapshot(&self) -> Vec<u8> {
++        let store = self.read_store();
++        let mut bytes = Vec::with_capacity(store.regions.iter().map(|region| region.size).sum());
++        for region in &store.regions {
++            bytes.extend_from_slice(&region.bytes);
++        }
++        bytes
++    }
++
++    /// Consumes one exact-range fault on the next matching read.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`Error::InvalidLength`] for a zero-length fault or a short
++    /// fault whose `completed` count is not smaller than the request.
++    pub fn inject_read_fault(
++        &self,
++        address: Address,
++        length: usize,
++        kind: ReadFault,
++    ) -> Result<()> {
++        if length == 0 {
++            return Err(Error::InvalidLength {
++                pid: self.pid,
++                operation: "BufferMemory::inject_read_fault",
++                address,
++                len: 0,
++            });
++        }
++        if let ReadFault::Short { completed } = kind {
++            if completed >= length {
++                return Err(Error::InvalidLength {
++                    pid: self.pid,
++                    operation: "BufferMemory::inject_read_fault",
++                    address,
++                    len: completed,
++                });
++            }
++        }
++        self.write_store().faults.push(Fault {
++            address,
++            length,
++            kind,
++        });
++        Ok(())
++    }
++
++    /// Removes all injected read faults.
++    pub fn clear_read_faults(&self) {
++        self.write_store().faults.clear();
++    }
++
++    /// Returns completed successful read calls.
++    #[must_use]
++    pub fn read_count(&self) -> u64 {
++        self.read_store().reads
++    }
++
++    /// Returns completed successful write calls.
++    #[must_use]
++    pub fn write_count(&self) -> u64 {
++        self.read_store().writes
++    }
++
++    fn read_store(&self) -> RwLockReadGuard<'_, Store> {
++        self.store
++            .read()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++    }
++
++    fn write_store(&self) -> RwLockWriteGuard<'_, Store> {
++        self.store
++            .write()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++    }
++
++    fn region_range(
++        &self,
++        store: &Store,
++        address: Address,
++        length: usize,
++        writable: bool,
++    ) -> Result<(usize, usize)> {
++        let end = address
++            .get()
++            .checked_add(length as u64)
++            .ok_or_else(|| Error::AddressRange {
++                pid: self.pid,
++                address,
++                len: length,
++            })?;
++        for (index, region) in store.regions.iter().enumerate() {
++            let region_end = region.base.saturating_add(region.size as u64);
++            if address.get() >= region.base && end <= region_end {
++                if writable {
++                    if !region.protection.is_writable() {
++                        return Err(Error::ReadOnly {
++                            pid: self.pid,
++                            operation: "BufferMemory::write",
++                            address,
++                            len: length,
++                        });
++                    }
++                } else if !region.protection.is_readable() {
++                    return Err(Error::MemoryRange {
++                        pid: self.pid,
++                        address,
++                        len: length,
++                        reason: "region is not readable".to_owned(),
++                    });
++                }
++                let offset = usize::try_from(address.get() - region.base).map_err(|_| {
++                    Error::MemoryRange {
++                        pid: self.pid,
++                        address,
++                        len: length,
++                        reason: "region offset does not fit this host".to_owned(),
++                    }
++                })?;
++                return Ok((index, offset));
++            }
++        }
++        Err(Error::MemoryRange {
++            pid: self.pid,
++            address,
++            len: length,
++            reason: "range is not fully mapped".to_owned(),
++        })
++    }
++}
++
++impl Memory for BufferMemory {
++    fn pid(&self) -> u32 {
++        self.pid
++    }
++
++    fn read(&self, address: Address, buffer: &mut [u8]) -> Result<()> {
++        if buffer.is_empty() {
++            return Ok(());
++        }
++        let mut store = self.write_store();
++        if let Some(position) = store
++            .faults
++            .iter()
++            .position(|fault| fault.address == address && fault.length == buffer.len())
++        {
++            let fault = store.faults.remove(position);
++            return match fault.kind {
++                ReadFault::Fail => Err(Error::MemoryRange {
++                    pid: self.pid,
++                    address,
++                    len: buffer.len(),
++                    reason: "injected read failure".to_owned(),
++                }),
++                ReadFault::Short { completed } => {
++                    // Real Windows backends leave the transferred prefix in the
++                    // caller's buffer. Copy it when the range is mapped; an
++                    // unmapped injected short read leaves the buffer unchanged.
++                    if let Ok((index, offset)) =
++                        self.region_range(&store, address, completed, false)
++                    {
++                        buffer[..completed].copy_from_slice(
++                            &store.regions[index].bytes[offset..offset + completed],
++                        );
++                    }
++                    Err(Error::PartialRead {
++                        pid: self.pid,
++                        address,
++                        requested: buffer.len(),
++                        transferred: completed,
++                    })
++                }
++            };
++        }
++        let (index, offset) = self.region_range(&store, address, buffer.len(), false)?;
++        buffer.copy_from_slice(&store.regions[index].bytes[offset..offset + buffer.len()]);
++        store.reads += 1;
++        Ok(())
++    }
++
++    fn write(&self, address: Address, bytes: &[u8]) -> Result<()> {
++        if bytes.is_empty() {
++            return Ok(());
++        }
++        let mut store = self.write_store();
++        let (index, offset) = self.region_range(&store, address, bytes.len(), true)?;
++        store.regions[index].bytes[offset..offset + bytes.len()].copy_from_slice(bytes);
++        store.writes += 1;
++        Ok(())
++    }
++
++    fn query(&self, address: Address) -> Result<Option<Region>> {
++        let store = self.read_store();
++        Ok(store
++            .regions
++            .iter()
++            .find(|region| {
++                let end = region.base.saturating_add(region.size as u64);
++                address.get() >= region.base && address.get() < end
++            })
++            .map(|region| {
++                Region::from_raw(RawRegion {
++                    base: region.base,
++                    size: region.size as u64,
++                    protection: region.protection,
++                    kind: RegionKind::Private,
++                    path: None,
++                })
++            }))
++    }
++
++    fn regions(&self) -> Result<Vec<Region>> {
++        let store = self.read_store();
++        Ok(store
++            .regions
++            .iter()
++            .map(|region| {
++                Region::from_raw(RawRegion {
++                    base: region.base,
++                    size: region.size as u64,
++                    protection: region.protection,
++                    kind: RegionKind::Private,
++                    path: None,
++                })
++            })
++            .collect())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::memory::MemoryExt;
++    use memdiver_sys::PointerWidth;
++
++    #[test]
++    fn buffer_memory_reads_and_writes() {
++        let memory = BufferMemory::new(Address::new(0x1000), 0x100);
++        memory.write_u32(Address::new(0x1004), 0xDEAD_BEEF).unwrap();
++        assert_eq!(memory.read_u32(Address::new(0x1004)).unwrap(), 0xDEAD_BEEF);
++        assert_eq!(memory.read_u8(Address::new(0x1007)).unwrap(), 0xDE);
++        memory.write(Address::new(0x1010), b"hello").unwrap();
++        assert_eq!(
++            memory.read_c_bytes(Address::new(0x1010), 16).unwrap(),
++            b"hello"
++        );
++    }
++
++    #[test]
++    fn typed_alias_helpers_round_trip_without_alignment() {
++        let memory = BufferMemory::new(Address::new(0x1000), 0x100);
++        assert_eq!(memory.pid(), 0);
++        memory.write_u8(Address::new(0x1001), 0x12).unwrap();
++        memory.write_u16(Address::new(0x1002), 0x3456).unwrap();
++        memory.write_i32(Address::new(0x1005), -7).unwrap();
++        memory.write_f32(Address::new(0x100A), 1.5).unwrap();
++        assert_eq!(memory.read_u8(Address::new(0x1001)).unwrap(), 0x12);
++        assert_eq!(memory.read_u16(Address::new(0x1002)).unwrap(), 0x3456);
++        assert_eq!(memory.read_i32(Address::new(0x1005)).unwrap(), -7);
++        assert_eq!(memory.read_f32(Address::new(0x100A)).unwrap(), 1.5);
++
++        memory.write(Address::new(0x1020), b"hi\0").unwrap();
++        memory
++            .write(Address::new(0x1030), &[0x41, 0x00, 0x42, 0x00, 0, 0])
++            .unwrap();
++        assert_eq!(memory.read_c_string(Address::new(0x1020), 8).unwrap(), "hi");
++        assert_eq!(
++            memory.read_utf16_string(Address::new(0x1030), 8).unwrap(),
++            "AB"
++        );
++    }
++
++    #[test]
++    fn buffer_memory_bounds_are_enforced() {
++        let memory = BufferMemory::new(Address::new(0x1000), 4);
++        let mut buffer = [0_u8; 5];
++        assert!(matches!(
++            memory.read(Address::new(0x1000), &mut buffer),
++            Err(Error::MemoryRange { .. })
++        ));
++        assert!(matches!(
++            memory.read(Address::new(0x0FF0), &mut buffer),
++            Err(Error::MemoryRange { .. })
++        ));
++        assert!(memory.is_readable(Address::new(0x1000), 4));
++        assert!(!memory.is_readable(Address::new(0x1002), 4));
++        assert!(!memory.is_readable(Address::new(0x0FFF), 1));
++    }
++
++    #[test]
++    fn read_only_regions_reject_writes() {
++        let memory = BufferMemory::new(Address::new(0x1000), 0x10).read_only();
++        assert!(matches!(
++            memory.write_u32(Address::new(0x1000), 1),
++            Err(Error::ReadOnly { .. })
++        ));
++        assert_eq!(memory.read_u32(Address::new(0x1000)).unwrap(), 0);
++    }
++
++    #[test]
++    fn pointers_respect_target_width() {
++        let memory = BufferMemory::new(Address::new(0x1000), 0x20);
++        memory.write_u32(Address::new(0x1000), 0xDEAD_BEEF).unwrap();
++        memory
++            .write_u64(Address::new(0x1008), 0x1_2345_6789)
++            .unwrap();
++        assert_eq!(
++            memory
++                .read_pointer(Address::new(0x1000), PointerWidth::Bits32)
++                .unwrap(),
++            Address::new(0xDEAD_BEEF)
++        );
++        assert_eq!(
++            memory
++                .read_pointer(Address::new(0x1008), PointerWidth::Bits64)
++                .unwrap(),
++            Address::new(0x1_2345_6789)
++        );
++    }
++
++    #[test]
++    fn pointer_chains_resolve_and_stop_at_null() {
++        let memory = BufferMemory::new(Address::new(0x1000), 0x100);
++        memory.write_u32(Address::new(0x1000), 0x1020).unwrap();
++        memory.write_u32(Address::new(0x1020), 0x1038).unwrap();
++        assert_eq!(
++            memory
++                .resolve_pointer_chain(Address::new(0x1000), &[0, 8], PointerWidth::Bits32)
++                .unwrap(),
++            Address::new(0x1040)
++        );
++        memory.write_u32(Address::new(0x1020), 0).unwrap();
++        assert!(matches!(
++            memory.resolve_pointer_chain(Address::new(0x1000), &[0, 8], PointerWidth::Bits32),
++            Err(Error::PointerChainNull { .. })
++        ));
++        assert_eq!(
++            memory
++                .resolve_pointer_chain(Address::new(0x1000), &[], PointerWidth::Bits32)
++                .unwrap(),
++            Address::new(0x1000)
++        );
++    }
++
++    #[test]
++    fn unterminated_strings_fail_strict_reads() {
++        let memory = BufferMemory::from_bytes(Address::new(0x1000), vec![b'A'; 32]);
++        assert!(matches!(
++            memory.read_c_bytes_strict(Address::new(0x1000), 32),
++            Err(Error::UnterminatedString { .. })
++        ));
++    }
++
++    #[test]
++    fn sparse_regions_queries_and_protection_are_consistent() {
++        let memory = BufferMemory::empty();
++        memory
++            .map_region(BufferRegion {
++                base: Address::new(0x2000),
++                bytes: vec![1, 2, 3, 4],
++                protection: Protection::READ,
++            })
++            .expect("map");
++        memory
++            .map_region(BufferRegion {
++                base: Address::new(0x3000),
++                bytes: vec![5, 6],
++                protection: Protection::READ | Protection::WRITE,
++            })
++            .expect("map");
++        let region = memory.query(Address::new(0x2002)).unwrap().unwrap();
++        assert_eq!(region.base(), Address::new(0x2000));
++        assert_eq!(region.size(), 4);
++        assert!(region.contains(Address::new(0x2000)));
++        assert!(!region.contains(Address::new(0x2004)));
++        assert_eq!(memory.regions().unwrap().len(), 2);
++        assert!(memory.query(Address::new(0x1000)).unwrap().is_none());
++        assert!(matches!(
++            memory.map_region(BufferRegion {
++                base: Address::new(0x2002),
++                bytes: vec![0],
++                protection: Protection::READ,
++            }),
++            Err(Error::MemoryRange { .. })
++        ));
++        assert!(matches!(
++            memory.map_region(BufferRegion {
++                base: Address::new(0x4000),
++                bytes: Vec::new(),
++                protection: Protection::READ,
++            }),
++            Err(Error::InvalidLength { .. })
++        ));
++    }
++
++    #[test]
++    fn injected_failures_short_reads_and_counters_are_deterministic() {
++        let memory = BufferMemory::new(Address::new(0x1000), 32);
++        memory
++            .write(Address::new(0x1000), &[0xAA, 0xBB, 0xCC])
++            .expect("seed");
++        memory
++            .inject_read_fault(Address::new(0x1000), 4, ReadFault::Fail)
++            .expect("inject");
++        let mut bytes = [0_u8; 4];
++        assert!(matches!(
++            memory.read(Address::new(0x1000), &mut bytes),
++            Err(Error::MemoryRange { .. })
++        ));
++        memory
++            .read_into(Address::new(0x1000), &mut bytes)
++            .expect("after consumed fault");
++        assert_eq!(memory.read_count(), 1);
++
++        memory
++            .inject_read_fault(Address::new(0x1000), 8, ReadFault::Short { completed: 3 })
++            .expect("inject");
++        let mut bytes = [0_u8; 8];
++        assert!(matches!(
++            memory.read(Address::new(0x1000), &mut bytes),
++            Err(Error::PartialRead {
++                requested: 8,
++                transferred: 3,
++                ..
++            })
++        ));
++        assert_eq!(&bytes[..3], &[0xAA, 0xBB, 0xCC]);
++
++        memory
++            .inject_read_fault(Address::new(0x1000), 8, ReadFault::Short { completed: 3 })
++            .expect("inject");
++        assert_eq!(
++            memory
++                .read_c_bytes(Address::new(0x1000), 8)
++                .expect("prefix recovery"),
++            [0xAA, 0xBB, 0xCC]
++        );
++        assert_eq!(memory.read_count(), 1);
++        assert_eq!(memory.write_count(), 1);
++    }
++
++    #[test]
++    fn zero_string_windows_and_fault_parameters_are_rejected() {
++        let memory = BufferMemory::new(Address::new(0x1000), 8);
++        assert!(matches!(
++            memory.read_c_bytes(Address::new(0x1000), 0),
++            Err(Error::InvalidLength { .. })
++        ));
++        assert!(matches!(
++            memory.read_c_bytes_strict(Address::new(0x1000), 0),
++            Err(Error::InvalidLength { .. })
++        ));
++        assert!(matches!(
++            memory.inject_read_fault(Address::new(0x1000), 0, ReadFault::Fail),
++            Err(Error::InvalidLength { .. })
++        ));
++        assert!(matches!(
++            memory.inject_read_fault(Address::new(0x1000), 4, ReadFault::Short { completed: 4 }),
++            Err(Error::InvalidLength { .. })
++        ));
++    }
++
++    #[test]
++    fn injected_faults_fire_before_mapping_checks() {
++        let memory = BufferMemory::empty();
++        memory
++            .inject_read_fault(Address::new(0x5000), 4, ReadFault::Fail)
++            .expect("inject");
++        let mut bytes = [0_u8; 4];
++        assert!(matches!(
++            memory.read(Address::new(0x5000), &mut bytes),
++            Err(Error::MemoryRange { reason, .. }) if reason.contains("injected")
++        ));
++    }
++}
+diff --git a/crates/memdiver-integration-tests/Cargo.toml b/crates/memdiver-integration-tests/Cargo.toml
+index 67e6972..bebf019 100644
+--- a/crates/memdiver-integration-tests/Cargo.toml
++++ b/crates/memdiver-integration-tests/Cargo.toml
+@@ -20,7 +20,7 @@ libc.workspace = true
+ windows-sys.workspace = true
+ 
+ [dev-dependencies]
+-memdiver.workspace = true
++memdiver = { workspace = true, features = ["testing"] }
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/memdiver-integration-tests/tests/memory_trait.rs b/crates/memdiver-integration-tests/tests/memory_trait.rs
+new file mode 100644
+index 0000000..5fd5145
+--- /dev/null
++++ b/crates/memdiver-integration-tests/tests/memory_trait.rs
+@@ -0,0 +1,122 @@
++//! Cross-implementation tests for the generic `Memory` API.
++#![allow(missing_docs, unreachable_pub)]
++
++mod common;
++
++use common::{BUFFER_LEN, Fixture, pattern};
++use memdiver::testing::{BufferMemory, BufferRegion, ReadFault};
++use memdiver::{Address, Error, Memory, MemoryExt, PointerWidth, Protection, Result};
++
++fn read_u32_via_dyn(memory: &dyn Memory, address: Address) -> Result<u32> {
++    let mut bytes = [0_u8; 4];
++    memory.read_into(address, &mut bytes)?;
++    Ok(u32::from_le_bytes(bytes))
++}
++
++fn read_summary(memory: &dyn Memory, address: Address) -> Result<(u32, Vec<u8>, bool)> {
++    Ok((
++        memory.read_u32(address)?,
++        memory.read_c_bytes(address.checked_add(1).expect("address"), 4)?,
++        memory.is_readable(address, 8),
++    ))
++}
++
++fn round_trip_unaligned_value(memory: &dyn Memory, address: Address) -> Result<u32> {
++    memory.write_value(address, 0xA1B2_C3D4_u32)?;
++    memory.read_value::<u32>(address)
++}
++
++#[test]
++fn the_same_dyn_code_runs_against_process_and_buffer_memory() {
++    let fixture = Fixture::spawn();
++    let bytes = pattern(BUFFER_LEN);
++    fixture
++        .process
++        .write(fixture.address, &bytes)
++        .expect("write fixture");
++
++    let buffer = BufferMemory::from_bytes(fixture.address, bytes.clone());
++    let process_result = read_summary(&fixture.process, fixture.address).expect("process");
++    let buffer_result = read_summary(&buffer, fixture.address).expect("buffer");
++    assert_eq!(process_result, buffer_result);
++    assert_eq!(
++        process_result.0,
++        u32::from_le_bytes(bytes[..4].try_into().expect("4 bytes"))
++    );
++    assert_eq!(
++        read_u32_via_dyn(&fixture.process, fixture.address).expect("process u32"),
++        process_result.0
++    );
++    assert_eq!(
++        read_u32_via_dyn(&buffer, fixture.address).expect("buffer u32"),
++        process_result.0
++    );
++    let unaligned = fixture.address.checked_add(0x101).expect("address");
++    assert_eq!(
++        round_trip_unaligned_value(&fixture.process, unaligned).expect("process unaligned"),
++        0xA1B2_C3D4
++    );
++    assert_eq!(
++        round_trip_unaligned_value(&buffer, unaligned).expect("buffer unaligned"),
++        0xA1B2_C3D4
++    );
++
++    assert!(fixture.process.is_readable(fixture.address, BUFFER_LEN));
++    assert!(buffer.is_readable(fixture.address, BUFFER_LEN));
++    assert!(!fixture.process.is_readable(Address::new(u64::MAX), 2));
++    assert!(!buffer.is_readable(Address::new(0), 1));
++}
++
++#[test]
++fn typed_helpers_write_code_and_chains_share_the_trait() {
++    let memory = BufferMemory::new(Address::new(0x1000), 0x100);
++    memory
++        .write_value(Address::new(0x1000), 0x1122_3344_u32)
++        .expect("write value");
++    assert_eq!(
++        memory
++            .read_value::<u32>(Address::new(0x1000))
++            .expect("read value"),
++        0x1122_3344
++    );
++    memory
++        .write_code(Address::new(0x1010), &[0x90, 0x90])
++        .expect("code");
++    assert_eq!(
++        memory.read_array::<2>(Address::new(0x1010)).expect("bytes"),
++        [0x90, 0x90]
++    );
++    memory
++        .write_u32(Address::new(0x1020), 0x1038)
++        .expect("pointer");
++    assert_eq!(
++        memory
++            .resolve_pointer_chain(Address::new(0x1020), &[0], PointerWidth::Bits32)
++            .expect("chain"),
++        Address::new(0x1038)
++    );
++}
++
++#[test]
++fn sparse_buffer_faults_prove_failures_are_structured() {
++    let memory = BufferMemory::empty();
++    memory
++        .map_region(BufferRegion {
++            base: Address::new(0x2000),
++            bytes: vec![1, 2, 3, 4],
++            protection: Protection::READ | Protection::WRITE,
++        })
++        .expect("map");
++    memory
++        .inject_read_fault(Address::new(0x2000), 4, ReadFault::Fail)
++        .expect("fault");
++    let mut bytes = [0_u8; 4];
++    assert!(matches!(
++        memory.read_into(Address::new(0x2000), &mut bytes),
++        Err(Error::MemoryRange { .. })
++    ));
++    memory
++        .read_into(Address::new(0x2000), &mut bytes)
++        .expect("recovered");
++    assert_eq!(memory.read_count(), 1);
++}
+diff --git a/crates/memdiver/Cargo.toml b/crates/memdiver/Cargo.toml
+index b6372ca..8e0df24 100644
+--- a/crates/memdiver/Cargo.toml
++++ b/crates/memdiver/Cargo.toml
+@@ -11,6 +11,10 @@ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+ 
++[features]
++default = []
++testing = ["memdiver-core/testing"]
++
+ [dependencies]
+ memdiver-core.workspace = true
+ memdiver-image.workspace = true
+diff --git a/crates/memdiver/src/lib.rs b/crates/memdiver/src/lib.rs
+index 4e14ca2..172bf03 100644
+--- a/crates/memdiver/src/lib.rs
++++ b/crates/memdiver/src/lib.rs
+@@ -81,9 +81,12 @@
+ 
+ pub use memdiver_image as image;
+ 
++#[cfg(feature = "testing")]
++pub use memdiver_core::testing;
++
+ pub use memdiver_core::{
+-    Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,
+-    PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap,
+-    Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter, Signature, SignatureError,
+-    SignatureMatch, enable_debug_privilege, scan_image,
++    Address, CycleCheck, Error, Export, FindError, Memory, MemoryExt, Module, ModuleMap, OsError,
++    OsErrorKind, Pattern, PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region,
++    RegionKind, RegionMap, Resolve, ResolvedSignature, Result, ScanOptions, SectionFilter,
++    Signature, SignatureError, SignatureMatch, enable_debug_privilege, scan_image,
+ };
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index a57cf66..d861bc0 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -5,3 +5,7 @@ The owner decisions in `extraction-plan-v2.md` section 0 are fixed. This log rec
+ ## DL-001: baseline Wine correction in setup
+ 
+ The mandatory x86_64 Wine gate exposed an existing failure in `c_string_prefix_at_a_mapping_boundary`: Wine can return `ERROR_PARTIAL_COPY` with a zero transfer count and without copying the prefix. The setup change therefore includes a narrowly scoped sys-layer correction that uses `VirtualQueryEx` to prove a shorter readable region, retries exactly that prefix, and reports it only after a complete successful retry. The same newly executed Wine suite also exposed an incorrect existing test expectation for `Process::protect`: restoring read-only over read/write must return the replaced read/write protection. The assertion is corrected without changing the API or weakening the final-protection check. No extraction design or owner decision changes.
++
++## DL-002: memory trait compatibility choices
++
++`MemoryExt::resolve_pointer_chain` keeps memdiver's established production semantics: each offset is applied after one dereference and a null pointer is an error, rather than SenLoom's pre-dereference offsets and `Ok(None)`. SenLoom currently has no production chain call sites; its test fixture layout is adapted to the retained semantic in P4 and named in the parity map. `read_c_bytes` preserves memdiver's readable-prefix behavior with a fail-closed zero window, while `read_c_bytes_strict` ports SenLoom's missing-terminator error. The strict helper eagerly reads its bounded window and therefore turns an unmapped tail into `PartialRead`, unlike SenLoom's chunked reader which can return an earlier readable prefix. `windows_backend`/`WritableGuard` behavior is deferred to P5. These are compatibility/policy choices, not changes to owner decisions.
+diff --git a/reports/md-p4-memory-trait/parity.md b/reports/md-p4-memory-trait/parity.md
+new file mode 100644
+index 0000000..2f38afa
+--- /dev/null
++++ b/reports/md-p4-memory-trait/parity.md
+@@ -0,0 +1,25 @@
++# P4 memory trait parity map
++
++Sources: SenLoom `senloom-memory/src/{lib.rs,tests.rs,windows_backend.rs}`; Runeforge `runeforge-core/src/{memory.rs,testing.rs}` generic `FakeMemory`/`MemoryReadExt`/`MemoryWriteExt`/`CycleCheck` portions; existing memdiver `Process`, `Region`, `Error`, pointer/string helpers.
++
++| Source item | memdiver destination / disposition |
++|---|---|
++| SenLoom `MemoryAccess` read/write/query/regions/is_readable | Object-safe `Memory` with caller-buffer `read`/`read_into`, `write`, `write_code`, `query`, `regions`, `is_readable`; `Process` implements it |
++| SenLoom `MemoryExt` typed scalars/array/pointer/string/chain helpers | Blanket `MemoryExt` for `T: Memory + ?Sized`, including generic and `&dyn Memory` callers. Pointer chains intentionally retain memdiver's existing post-dereference offsets and null-as-error contract (DL-002); SenLoom's pre-dereference/`Ok(None)` behavior is not silently claimed as identical. |
++| SenLoom `BufferMemory` constructors/read-only/query/snapshot | `memdiver-core::testing::BufferMemory` behind the `testing` feature |
++| SenLoom `Protection`, `RegionInfo` | Existing memdiver `Protection` bitflags and `Region` |
++| SenLoom `windows_backend::{ProcessMemory,WritableGuard}` | Deferred to P5 `memdiver-local`, not claimed by P4 |
++| SenLoom error-conversion and Windows self-access tests | Error variants are represented by `Error::MemoryRange`, `ReadOnly`, `PartialRead/Write` and `UnterminatedString`; live current-process access is deferred to P5 |
++| SenLoom `MemoryError` Unmapped/AccessDenied/Partial/Platform | Existing `Error::MemoryRange`, `ReadOnly`, `PartialRead/Write` and OS-context variants |
++| SenLoom strict NUL-terminated `read_c_bytes` | `MemoryExt::read_c_bytes_strict` retains the missing-terminator error and rejects a zero window; `read_c_bytes` preserves memdiver's readable-prefix behavior. The strict helper eagerly reads its bounded window, so an unmapped tail is `PartialRead` rather than SenLoom's chunked earlier-prefix result (DL-002). |
++| SenLoom `MemoryError::UnterminatedString` | New `Error::UnterminatedString` |
++| Runeforge exact-length `read_into` hot-path contract | Required through the caller-buffer trait method with no per-read allocation; typed reads use `Pod` and stack storage |
++| Runeforge default `write_code` | Provided default delegates to `write`; backends with scoped protection override it |
++| Runeforge `FakeMemory` sparse regions and fault hooks | `BufferMemory` supports multiple mapped regions, injected read faults/short reads and transfer counters |
++| Runeforge `read_u32/u64/f32`, strict UTF-8 string | Folded into `MemoryExt`, with UTF-8 strictness represented by `read_c_bytes`/lossy helpers |
++| Runeforge `MIN_ADDRESS`, `MAX_ADDRESS_EXCLUSIVE`, `MAX_TRANSFER`, `validate_range` | Stay in Runeforge as WoW policy |
++| Runeforge `pid`, `label`, `module_base`, `is_alive`, `start_time`, `detected_build` | Stay as consumer/domain adapters; only an optional zero-default `pid` is supplied for generic error context |
++| Runeforge `CycleCheck` Brent detector | Ungated public allocation-free `CycleCheck` utility with its exhaustive prefix/cycle tests; production consumers need no `testing` feature |
++| Runeforge `TSHashTable` walkers, fake game/client tables | Stay in Runeforge |
++
++Tests: port SenLoom BufferMemory typed/bounds/read-only/pointer-chain/string/query tests and Runeforge `read_into`, short-read and CycleCheck tests. Add sparse-region/fault/counting coverage and an integration test running identical generic `&dyn Memory` code against `BufferMemory` and the live fixture `Process`.
+diff --git a/reports/md-p4-memory-trait/verification.txt b/reports/md-p4-memory-trait/verification.txt
+new file mode 100644
+index 0000000..1f07185
+--- /dev/null
++++ b/reports/md-p4-memory-trait/verification.txt
+@@ -0,0 +1,1335 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
++cargo test --workspace --all-targets --all-features
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
++     Running unittests src/lib.rs (target/debug/build/memdiver/bdf6bb923414b03d/out/memdiver-bdf6bb923414b03d)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/debug/build/memdiver/d4b311287729736d/out/inspect-d4b311287729736d)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/debug/build/memdiver/cf7c08afd7aadf65/out/read_self-cf7c08afd7aadf65)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-core/41322d909db6f163/out/memdiver_core-41322d909db6f163)
++
++running 100 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::checked_host_width_conversions_reject_truncation ... ok
++test address::tests::converts_from_numeric_types ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test module::tests::containment_is_half_open ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test memory::tests::memory_is_object_safe ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test process::tests::validates_address_ranges ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test process::tests::process_is_send_and_sync ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test process::tests::identity_must_match_exactly ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test testing::tests::buffer_memory_bounds_are_enforced ... ok
++test testing::tests::buffer_memory_reads_and_writes ... ok
++test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
++test testing::tests::injected_faults_fire_before_mapping_checks ... ok
++test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
++test testing::tests::pointers_respect_target_width ... ok
++test testing::tests::read_only_regions_reject_writes ... ok
++test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
++test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test testing::tests::unterminated_strings_fail_strict_reads ... ok
++test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 100 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-image/b10b633165dd3e1e/out/memdiver_image-b10b633165dd3e1e)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/debug/build/memdiver-integration-tests/94860a0340efd6b6/out/memdiver_fixture-94860a0340efd6b6)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/debug/build/memdiver-integration-tests/3a303a1adba2ed97/out/lifecycle-3a303a1adba2ed97)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/memory_trait.rs (target/debug/build/memdiver-integration-tests/27fab9f1ab0b4d97/out/memory_trait-27fab9f1ab0b4d97)
++
++running 3 tests
++test sparse_buffer_faults_prove_failures_are_structured ... ok
++test typed_helpers_write_code_and_chains_share_the_trait ... ok
++test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/navigation.rs (target/debug/build/memdiver-integration-tests/2b9df751e159910f/out/navigation-2b9df751e159910f)
++
++running 8 tests
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test c_string_prefix_at_a_mapping_boundary ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/debug/build/memdiver-integration-tests/39c21966b35ffc09/out/process_selection-39c21966b35ffc09)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running tests/queries.rs (target/debug/build/memdiver-integration-tests/eec3acceb0b86f0b/out/queries-eec3acceb0b86f0b)
++
++running 6 tests
++test empty_protection_ranges_are_rejected ... ok
++test changing_protection_is_unsupported_on_linux ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test snapshot_maps_match_the_vectors ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/debug/build/memdiver-integration-tests/24e9c0464551231e/out/read_write-24e9c0464551231e)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test reads_entire_buffer_two_ways ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test read_only_batch_writes_are_rejected ... ok
++test writes_are_visible_to_the_target_process ... ok
++test works_concurrently_from_multiple_threads ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/debug/build/memdiver-integration-tests/eb1c5bb15105a89f/out/scanning-eb1c5bb15105a89f)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test module_at_reports_module_bounds ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test alignment_and_result_limit_are_applied ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/signature.rs (target/debug/build/memdiver-integration-tests/0bfd057092a99d7b/out/signature-0bfd057092a99d7b)
++
++running 1 test
++test public_signature_builders_and_scans_work_without_a_process ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/system.rs (target/debug/build/memdiver-integration-tests/d5db38b066b318df/out/system-d5db38b066b318df)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/debug/build/memdiver-integration-tests/b264440e76a73e11/out/write_code-b264440e76a73e11)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-sys/eeea3a9973cbaa6c/out/memdiver_sys-eeea3a9973cbaa6c)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.12s; merged doctests compilation took 0.12s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 50) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 620) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++all doctests ran in 0.14s; merged doctests compilation took 0.11s
++   Doc-tests memdiver_image
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
++   Generated /home/user/repos/memdiver/target/doc/memdiver/index.html and 4 other files
++cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.17s
++cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.20s
++cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
++cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.22s
++WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/fde5240d7a02cb31/out/memdiver-fde5240d7a02cb31.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/607ceb5cce3ecf4f/out/inspect-607ceb5cce3ecf4f.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/4b9d028a749bae85/out/read_self-4b9d028a749bae85.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-core/c429f8b6325e41d7/out/memdiver_core-c429f8b6325e41d7.exe)
++
++running 101 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::checked_host_width_conversions_reject_truncation ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test memory::tests::memory_is_object_safe ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test testing::tests::buffer_memory_bounds_are_enforced ... ok
++test testing::tests::buffer_memory_reads_and_writes ... ok
++test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test testing::tests::injected_faults_fire_before_mapping_checks ... ok
++test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
++test testing::tests::pointers_respect_target_width ... ok
++test testing::tests::read_only_regions_reject_writes ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
++test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
++test testing::tests::unterminated_strings_fail_strict_reads ... ok
++test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 101 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-image/deb55752202d9988/out/memdiver_image-deb55752202d9988.exe)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/331dbfc707d719e7/out/memdiver_fixture-331dbfc707d719e7.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/69684089db4109ad/out/lifecycle-69684089db4109ad.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test opening_an_exited_process_is_rejected ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running tests/memory_trait.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/0fa5e59b703e1ed6/out/memory_trait-0fa5e59b703e1ed6.exe)
++
++running 3 tests
++test sparse_buffer_faults_prove_failures_are_structured ... ok
++test typed_helpers_write_code_and_chains_share_the_trait ... ok
++test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/navigation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/b205e4b6ca030dbe/out/navigation-b205e4b6ca030dbe.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_utf16_strings ... ok
++test reads_bounded_c_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/process_selection.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/dbeb3b864bde74a6/out/process_selection-dbeb3b864bde74a6.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/queries.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/2077d3ffb377d136/out/queries-2077d3ffb377d136.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test snapshot_maps_match_the_vectors ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/read_write.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/e2caaff1a53d331a/out/read_write-e2caaff1a53d331a.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reads_entire_buffer_two_ways ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test typed_values_round_trip_through_the_target ... ok
++test works_concurrently_from_multiple_threads ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test writes_are_visible_to_the_target_process ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running tests/scanning.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/d26f0f3c5a0282cf/out/scanning-d26f0f3c5a0282cf.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
++
++     Running tests/signature.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/d752fade68162c8c/out/signature-d752fade68162c8c.exe)
++
++running 2 tests
++test public_signature_builders_and_scans_work_without_a_process ... ok
++test live_module_resolution_matches_offline_file_evidence ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running tests/system.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/f2f1cf206e518ff0/out/system-f2f1cf206e518ff0.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
++
++     Running tests/write_code.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/afe35c3d89ff886a/out/write_code-afe35c3d89ff886a.exe)
++
++running 8 tests
++test read_only_handles_reject_non_empty_code_writes ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test writes_code_to_the_fixture_heap ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-sys/d694f6ae2f506c8a/out/memdiver_sys-d694f6ae2f506c8a.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver/7a7690e9726caaff/out/memdiver-7a7690e9726caaff.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/i686-pc-windows-gnu/debug/build/memdiver/8b257bf35cadab12/out/inspect-8b257bf35cadab12.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/i686-pc-windows-gnu/debug/build/memdiver/7ee598766f8b940d/out/read_self-7ee598766f8b940d.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-core/526f5a70a71d96b0/out/memdiver_core-526f5a70a71d96b0.exe)
++
++running 101 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::checked_host_width_conversions_reject_truncation ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test memory::tests::memory_is_object_safe ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test testing::tests::buffer_memory_bounds_are_enforced ... ok
++test testing::tests::buffer_memory_reads_and_writes ... ok
++test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
++test testing::tests::injected_faults_fire_before_mapping_checks ... ok
++test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
++test testing::tests::pointers_respect_target_width ... ok
++test testing::tests::read_only_regions_reject_writes ... ok
++test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
++test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
++test testing::tests::unterminated_strings_fail_strict_reads ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 101 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-image/4322a7d7a59597db/out/memdiver_image-4322a7d7a59597db.exe)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/4c7cb77642cf68d7/out/memdiver_fixture-4c7cb77642cf68d7.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/12fcfb34211f6985/out/lifecycle-12fcfb34211f6985.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test opening_an_exited_process_is_rejected ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/memory_trait.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/237deabaa36017a6/out/memory_trait-237deabaa36017a6.exe)
++
++running 3 tests
++test sparse_buffer_faults_prove_failures_are_structured ... ok
++test typed_helpers_write_code_and_chains_share_the_trait ... ok
++test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/navigation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/4e1d87f54c28058a/out/navigation-4e1d87f54c28058a.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/process_selection.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/ac7632bd8f8f4ce1/out/process_selection-ac7632bd8f8f4ce1.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/1869de1532856dd4/out/queries-1869de1532856dd4.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/read_write.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/f257717f133e662e/out/read_write-f257717f133e662e.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test reads_entire_buffer_two_ways ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test works_concurrently_from_multiple_threads ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test typed_values_round_trip_through_the_target ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test writes_are_visible_to_the_target_process ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
++
++     Running tests/scanning.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/deae309c7b16ffe3/out/scanning-deae309c7b16ffe3.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test alignment_and_result_limit_are_applied ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test result_limit_is_enforced ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
++
++     Running tests/signature.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/71769b576af85e5a/out/signature-71769b576af85e5a.exe)
++
++running 2 tests
++test public_signature_builders_and_scans_work_without_a_process ... ok
++test live_module_resolution_matches_offline_file_evidence ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/system.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/bd42ebd957215f6a/out/system-bd42ebd957215f6a.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
++
++     Running tests/write_code.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/35d45590b1d5b651/out/write_code-35d45590b1d5b651.exe)
++
++running 8 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-sys/d524147099819150/out/memdiver_sys-d524147099819150.exe)
++
++running 17 tests
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `release` profile [optimized] target(s) in 1.28s
++     Running unittests src/lib.rs (target/release/build/memdiver/4b1307851ed6b687/out/memdiver-4b1307851ed6b687)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/release/build/memdiver/7d4ec9d72ef5429b/out/inspect-7d4ec9d72ef5429b)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/release/build/memdiver/14dabf994a2db2e9/out/read_self-14dabf994a2db2e9)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-core/15c35592bce810a2/out/memdiver_core-15c35592bce810a2)
++
++running 100 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::checked_host_width_conversions_reject_truncation ... ok
++test address::tests::formats_as_hex ... ok
++test address::tests::converts_from_numeric_types ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test memory::tests::memory_is_object_safe ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test process::tests::access_levels_report_writability ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process_info::tests::exposes_fields ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test signature::tests::expected_rva_is_mandatory_evidence ... ok
++test signature::tests::exposes_signature_metadata ... ok
++test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test signature::tests::matches_do_not_cross_sections ... ok
++test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
++test signature::tests::null_and_out_of_image_address_operands_fail ... ok
++test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
++test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
++test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
++test signature::tests::resolution_failure_types_are_distinguishable ... ok
++test signature::tests::section_filters_select_only_eligible_sections ... ok
++test signature::tests::truncated_sections_report_signature_read_errors ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test testing::tests::buffer_memory_bounds_are_enforced ... ok
++test testing::tests::buffer_memory_reads_and_writes ... ok
++test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
++test testing::tests::injected_faults_fire_before_mapping_checks ... ok
++test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
++test testing::tests::pointers_respect_target_width ... ok
++test testing::tests::read_only_regions_reject_writes ... ok
++test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
++test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
++test testing::tests::unterminated_strings_fail_strict_reads ... ok
++test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++
++test result: ok. 100 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-image/2173119b676b9280/out/memdiver_image-2173119b676b9280)
++
++running 20 tests
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/release/build/memdiver-integration-tests/a369425257ce894d/out/memdiver_fixture-a369425257ce894d)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/release/build/memdiver-integration-tests/1a0e74f49cfa64db/out/lifecycle-1a0e74f49cfa64db)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/memory_trait.rs (target/release/build/memdiver-integration-tests/d5f0f399fb3dc004/out/memory_trait-d5f0f399fb3dc004)
++
++running 3 tests
++test sparse_buffer_faults_prove_failures_are_structured ... ok
++test typed_helpers_write_code_and_chains_share_the_trait ... ok
++test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/navigation.rs (target/release/build/memdiver-integration-tests/0c366d47fd299db9/out/navigation-0c366d47fd299db9)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++test long_strings_span_read_chunks ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/release/build/memdiver-integration-tests/31b82ac5a5b1b2d9/out/process_selection-31b82ac5a5b1b2d9)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/queries.rs (target/release/build/memdiver-integration-tests/20335ee15d3be6d8/out/queries-20335ee15d3be6d8)
++
++running 6 tests
++test empty_protection_ranges_are_rejected ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test changing_protection_is_unsupported_on_linux ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test modules_include_the_fixture_executable ... ok
++test snapshot_maps_match_the_vectors ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/release/build/memdiver-integration-tests/04f70a64e5fa4117/out/read_write-04f70a64e5fa4117)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reads_entire_buffer_two_ways ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test read_only_batch_writes_are_rejected ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test writes_are_visible_to_the_target_process ... ok
++test works_concurrently_from_multiple_threads ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/release/build/memdiver-integration-tests/639ff8c0d6f1d551/out/scanning-639ff8c0d6f1d551)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test result_limit_is_enforced ... ok
++test alignment_and_result_limit_are_applied ... ok
++test wildcard_and_nibble_masks_match ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/signature.rs (target/release/build/memdiver-integration-tests/12dc2840530cd5ba/out/signature-12dc2840530cd5ba)
++
++running 1 test
++test public_signature_builders_and_scans_work_without_a_process ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/system.rs (target/release/build/memdiver-integration-tests/8fc60587b58bbec9/out/system-8fc60587b58bbec9)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/release/build/memdiver-integration-tests/9c00345629d7ebdc/out/write_code-9c00345629d7ebdc)
++
++running 5 tests
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-sys/38776e6b0e985323/out/memdiver_sys-38776e6b0e985323)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test tests::partial_transfer_count_is_available ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++
++Verification limits: Windows behavior was exercised under Wine on x86_64 and i686, not native Windows. No game-specific fake data or live game validation is included; BufferMemory is deliberately game-free.
+### END DIFF

@@ -11,6 +11,10 @@ keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
 
+[features]
+default = []
+testing = ["memdiver-core/testing"]
+
 [dependencies]
 memdiver-core.workspace = true
 memdiver-image.workspace = true

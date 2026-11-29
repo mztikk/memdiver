@@ -26,6 +26,7 @@ in CI).
 | Write bytes at an address | yes | yes |
 | Scoped code write with protection restore | yes | yes |
 | Typed `Pod` reads and writes (unaligned safe) | yes | yes |
+| Object-safe `Memory` trait and `MemoryExt` typed helpers | yes | yes |
 | Enumerate committed memory regions | yes | yes |
 | Look up the region containing an address | yes | yes |
 | Enumerate loaded modules | yes | yes |
@@ -235,6 +236,9 @@ fn main() -> Result<(), memdiver::Error> {
 | `enable_debug_privilege()` | Opt-in Windows `SeDebugPrivilege` helper (Linux: unsupported). |
 | `Process::protect` | Change page protection (Windows only). |
 | `Address` | `u64` target address with checked arithmetic and hex formatting. |
+| `Memory`, `MemoryExt` | Object-safe caller-buffer memory access with typed `Pod`, pointer, chain and bounded string helpers; `Process` implements it. |
+| `memdiver::testing::{BufferMemory, BufferRegion, ReadFault}` (`testing` feature) | Sparse deterministic memory with injected read faults/short reads and transfer counters. |
+| `CycleCheck` | Allocation-free Brent cycle detection for hot linked-node walks. |
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
 | `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
 | `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |

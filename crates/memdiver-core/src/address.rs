@@ -49,6 +49,29 @@ impl Address {
             None => None,
         }
     }
+
+    /// Converts to a `usize` when the value fits the host address width.
+    ///
+    /// A 32-bit consumer can hold full 32-bit game addresses and rejects a
+    /// remote 64-bit address instead of silently truncating it.
+    #[must_use]
+    pub const fn to_usize(self) -> Option<usize> {
+        if self.0 > usize::MAX as u64 {
+            None
+        } else {
+            Some(self.0 as usize)
+        }
+    }
+
+    /// Converts to a `u32` when the value fits 32 bits.
+    #[must_use]
+    pub const fn to_u32(self) -> Option<u32> {
+        if self.0 > u32::MAX as u64 {
+            None
+        } else {
+            Some(self.0 as u32)
+        }
+    }
 }
 
 impl fmt::Display for Address {
@@ -75,6 +98,12 @@ impl From<usize> for Address {
     }
 }
 
+impl From<u32> for Address {
+    fn from(value: u32) -> Self {
+        Self(u64::from(value))
+    }
+}
+
 impl From<Address> for u64 {
     fn from(address: Address) -> Self {
         address.0
@@ -97,7 +126,20 @@ mod tests {
         let value = Address::from(42usize);
         assert_eq!(value.get(), 42);
         assert_eq!(u64::from(value), 42);
+        assert_eq!(Address::from(42_u32).get(), 42);
         assert!(Address::default().is_null());
+    }
+
+    #[test]
+    fn checked_host_width_conversions_reject_truncation() {
+        assert_eq!(Address::new(42).to_usize(), Some(42));
+        assert_eq!(Address::new(42).to_u32(), Some(42));
+        assert_eq!(Address::new(u64::from(u32::MAX)).to_u32(), Some(u32::MAX));
+        assert_eq!(Address::new(u64::from(u32::MAX) + 1).to_u32(), None);
+        assert_eq!(Address::new(usize::MAX as u64).to_usize(), Some(usize::MAX));
+        if size_of::<usize>() == 4 {
+            assert_eq!(Address::new(u64::from(u32::MAX) + 1).to_usize(), None);
+        }
     }
 
     #[test]
