@@ -5,7 +5,16 @@ All notable changes to this project are documented in this file.
 This project follows [SemVer](https://semver.org/). Before 1.0, the minor
 version is bumped for backwards-incompatible changes.
 
-## [Unreleased]
+## [0.4.0] - 2026-11-29
+
+### Breaking changes
+
+- No public items were removed or renamed in this release. The version bump
+  follows the extraction program's new API surface: two new crates
+  (`memdiver-image`, `memdiver-local`) and a broad set of new operations.
+  The only behavioral reclassification is that Linux `EIO` and Windows
+  `ERROR_NOACCESS` now report `OsErrorKind::InvalidAddress` instead of
+  `Other` (DL-003(5)); code matching on the raw OS code is unaffected.
 
 ### Added
 
@@ -49,7 +58,13 @@ version is bumped for backwards-incompatible changes.
 - Windows reads under Wine recover a proven readable prefix when
   `ReadProcessMemory` reports `ERROR_PARTIAL_COPY` with a zero count and does
   not copy the prefix. The original error remains unchanged unless a bounded
-  retry reads the complete prefix.
+  retry reads the complete prefix. The same zero-count recovery applies to
+  the in-process `memdiver-local` Windows read path (DL-003(7)).
+- Local Windows partial transfers report `PartialRead`/`PartialWrite` with
+  both counts instead of dropping the transferred prefix (DL-003).
+- `WritableGuard` mid-loop protection failures now restore the already
+  changed pages and return a composite error keeping both failures plus the
+  number of additional restoration failures.
 
 ## [0.3.0] - 2026-11-09
 

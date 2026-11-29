@@ -1,0 +1,1870 @@
+== just ci ==
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+cargo test --workspace --all-targets --all-features
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/memdiver/7e74b6d1412ec390/out/memdiver-7e74b6d1412ec390)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/inspect.rs (target/debug/build/memdiver/793e9a4b74c3e646/out/inspect-793e9a4b74c3e646)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/read_self.rs (target/debug/build/memdiver/a3aeab429a16a809/out/read_self-a3aeab429a16a809)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/memdiver-core/c032105c18564b60/out/memdiver_core-c032105c18564b60)
+
+running 120 tests
+test address::tests::checked_arithmetic_reports_overflow ... ok
+test address::tests::converts_from_numeric_types ... ok
+test address::tests::checked_host_width_conversions_reject_truncation ... ok
+test allocation::tests::covered_detects_overlaps_with_committed_ranges ... ok
+test address::tests::formats_as_hex ... ok
+test allocation::tests::freed_allocations_do_not_release_twice ... ok
+test allocation::tests::near_hints_start_closest_and_alternate_sides ... ok
+test allocation::tests::near_search_refuses_when_every_hint_is_taken ... ok
+test allocation::tests::near_search_returns_the_first_successful_attempt ... ok
+test allocation::tests::near_search_skips_hints_outside_the_application_range ... ok
+test allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero ... ok
+test error::tests::alloc_error_preserves_length ... ok
+test error::tests::display_includes_context ... ok
+test error::tests::code_write_error_keeps_both_failures_and_context ... ok
+test error::tests::policy_and_module_errors_carry_context ... ok
+test error::tests::unsupported_display_mentions_platform ... ok
+test exports::tests::duplicate_module_names_are_ambiguous ... ok
+test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
+test exports::tests::keeps_absolute_exec_elf_symbols ... ok
+test exports::tests::malformed_formats_keep_the_parser_source ... ok
+test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
+test exports::tests::prefers_the_default_symbol_version ... ok
+test exports::tests::rebases_dynamic_elf_symbols ... ok
+test exports::tests::rebases_pe_export_rvas ... ok
+test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
+test module::tests::containment_is_half_open ... ok
+test module::tests::containment_skips_span_gaps ... ok
+test memory::tests::memory_is_object_safe ... ok
+test module::tests::exposes_properties ... ok
+test module::tests::map_finds_modules_by_address ... ok
+test module::tests::unique_module_reports_ambiguity ... ok
+test pattern::tests::detects_all_wildcard_patterns ... ok
+test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
+test pattern::tests::exact_constructors_round_trip ... ok
+test pattern::tests::finds_overlapping_matches ... ok
+test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
+test pattern::tests::matching_checks_offsets_and_overflow ... ok
+test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
+test pattern::tests::options_are_chainable ... ok
+test pattern::tests::parses_exact_and_wildcard_bytes ... ok
+test pattern::tests::rejects_empty_and_malformed_patterns ... ok
+test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
+test pattern::tests::whitespace_is_optional ... ok
+test pointer::tests::pointer_width_bytes ... ok
+test pointer::tests::pointer_addition_respects_target_width ... ok
+test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
+test process::tests::detects_short_reads_and_writes ... ok
+test process::tests::access_levels_report_writability ... ok
+test process::tests::identity_must_match_exactly ... ok
+test process::tests::process_is_send_and_sync ... ok
+test process::tests::unavailable_names_are_never_verified ... ok
+test process::tests::validates_address_ranges ... ok
+test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
+test process_info::tests::exposes_fields ... ok
+test process_info::tests::matches_executable_file_name ... ok
+test process_info::tests::matches_name_using_platform_case_rules ... ok
+test region::tests::containment_is_half_open ... ok
+test region::tests::end_saturates_at_address_space_limit ... ok
+test region::tests::exposes_properties ... ok
+test region::tests::map_finds_regions_by_address ... ok
+test scan::tests::alignment_uses_the_absolute_address ... ok
+test scan::tests::all_wildcard_pattern_matches_every_start ... ok
+test scan::tests::finds_pattern_with_leading_wildcard ... ok
+test scan::tests::matches_overlapping_occurrences ... ok
+test scan::tests::respects_alignment_and_result_limit ... ok
+test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
+test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
+test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
+test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
+test scan::tests::skips_failed_chunk_reads ... ok
+test signature::tests::exposes_signature_metadata ... ok
+test signature::tests::expected_rva_is_mandatory_evidence ... ok
+test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
+test signature::tests::matches_do_not_cross_sections ... ok
+test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
+test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
+test signature::tests::null_and_out_of_image_address_operands_fail ... ok
+test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
+test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
+test signature::tests::section_filters_select_only_eligible_sections ... ok
+test signature::tests::truncated_sections_report_signature_read_errors ... ok
+test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
+test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
+test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
+test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
+test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
+test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
+test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
+test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
+test testing::tests::buffer_memory_bounds_are_enforced ... ok
+test testing::tests::injected_faults_fire_before_mapping_checks ... ok
+test testing::tests::buffer_memory_reads_and_writes ... ok
+test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
+test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
+test testing::tests::pointers_respect_target_width ... ok
+test testing::tests::read_only_regions_reject_writes ... ok
+test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
+test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
+test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
+test testing::tests::unterminated_strings_fail_strict_reads ... ok
+test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
+test signature::tests::resolution_failure_types_are_distinguishable ... ok
+test wine::tests::a_command_line_alone_never_matches ... ok
+test wine::tests::accepts_a_wine_process_that_maps_the_game ... ok
+test wine::tests::classifies_an_exact_image_name ... ok
+test wine::tests::extracts_unix_and_windows_base_names ... ok
+test wine::tests::finds_the_image_base_below_the_text_mapping ... ok
+test wine::tests::ignores_non_executable_and_unrelated_mappings ... ok
+test wine::tests::maps_parsing_preserves_non_utf8_paths ... ok
+test wine::tests::maps_parsing_skips_the_padded_inode_column ... ok
+test wine::tests::matches_only_the_file_name ... ok
+test wine::tests::recognises_wine_and_proton_processes ... ok
+test wine::tests::rejects_a_launcher_that_only_mentions_the_game ... ok
+test wine::tests::tolerates_the_fifteen_character_comm_limit ... ok
+test scan::tests::finds_pattern_across_chunk_boundary ... ok
+test pattern::tests::accepts_the_exact_pattern_limit ... ok
+test pattern::tests::rejects_oversized_patterns ... ok
+test wine::tests::discovers_a_process_named_like_the_game ... ok
+test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
+
+test result: ok. 120 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/build/memdiver-image/6c827207ed4d2a07/out/memdiver_image-6c827207ed4d2a07)
+
+running 20 tests
+test tests::decodes_named_ordinal_and_forwarded_exports ... ok
+test tests::decodes_imports_by_ordinal ... ok
+test tests::directories_are_bounded_by_the_optional_header ... ok
+test tests::decodes_imports_for_both_widths ... ok
+test tests::exposes_all_header_metadata_and_directory_state ... ok
+test tests::loaded_layout_translates_and_decodes_rvas ... ok
+test tests::parses_real_pe_executable_when_available ... ok
+test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
+test tests::parses_pe32_and_pe32_plus_headers ... ok
+test tests::rejects_corrupt_headers ... ok
+test tests::rejects_bad_export_tables_without_panicking ... ok
+test tests::rejects_zero_sections_and_hostile_rvas ... ok
+test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
+test tests::translates_rvas_and_sections ... ok
+test tests::unterminated_import_descriptors_are_an_error ... ok
+test tests::deterministic_hostile_mutations_never_panic ... ok
+test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
+test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
+test tests::decoded_export_string_budget_rejects_repeated_names ... ok
+test tests::never_panics_on_truncated_input ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/memdiver-fixture.rs (target/debug/build/memdiver-integration-tests/154196cee9da9c1a/out/memdiver_fixture-154196cee9da9c1a)
+
+running 2 tests
+test tests::hex_encodes_lowercase ... ok
+test tests::pattern_is_deterministic_and_wraps ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocation.rs (target/debug/build/memdiver-integration-tests/17b52c60c9191ac8/out/allocation-17b52c60c9191ac8)
+
+running 7 tests
+test dropped_allocations_are_released ... ok
+test executable_allocations_report_their_protection ... ok
+test local_allocations_round_trip_and_free_exactly_once ... ok
+test impossible_allocation_requests_are_refused ... ok
+test remote::remote_allocation_semantics_match_the_platform ... ok
+test local_near_allocations_lie_within_the_signed_window ... ok
+test protect_local_reports_the_previous_protection ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/discovery.rs (target/debug/build/memdiver-integration-tests/3bd640229373d9b0/out/discovery-3bd640229373d9b0)
+
+running 1 test
+test discovery_finds_the_fixture_and_verifies_the_open ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/lifecycle.rs (target/debug/build/memdiver-integration-tests/2be21d6889525e91/out/lifecycle-2be21d6889525e91)
+
+running 5 tests
+test opening_a_nonexistent_process_reports_not_found ... ok
+test self_access_works_and_matches_regions ... ok
+test handle_reflects_the_process_lifecycle ... ok
+test scanning_a_dead_process_is_an_error ... ok
+test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/local_memory.rs (target/debug/build/memdiver-integration-tests/90607996dee0eb22/out/local_memory-90607996dee0eb22)
+
+running 8 tests
+test access_memory_adapts_the_buffer_test_double ... ok
+test unmapped_process_self_reads_fail_with_context ... ok
+test local_regions_report_kind_and_paths ... ok
+test zero_length_operations_are_no_ops ... ok
+test scoped_local_code_write_restores_the_original_protection ... ok
+test unmapped_queries_return_no_region ... ok
+test process_self_round_trips_local_storage ... ok
+test direct_reads_need_a_binding_and_agree_with_process_self ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/memory_trait.rs (target/debug/build/memdiver-integration-tests/7f73b4be392c6307/out/memory_trait-7f73b4be392c6307)
+
+running 3 tests
+test sparse_buffer_faults_prove_failures_are_structured ... ok
+test typed_helpers_write_code_and_chains_share_the_trait ... ok
+test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/navigation.rs (target/debug/build/memdiver-integration-tests/29873e202b447587/out/navigation-29873e202b447587)
+
+running 8 tests
+test pointer_chain_overflow_is_reported ... ok
+test c_string_prefix_at_a_mapping_boundary ... ok
+test long_strings_span_read_chunks ... ok
+test detects_pointer_width_and_resolves_chains ... ok
+test reads_32_bit_pointers_on_any_host ... ok
+test pointer_chain_null_pointer_is_reported ... ok
+test reads_bounded_utf16_strings ... ok
+test reads_bounded_c_strings ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/process_selection.rs (target/debug/build/memdiver-integration-tests/c76c221da8acc1e7/out/process_selection-c76c221da8acc1e7)
+
+running 6 tests
+test read_only_open_still_exposes_identity ... ok
+test read_only_handles_can_read_but_not_write_or_protect ... ok
+test unknown_process_name_is_reported ... ok
+test duplicate_process_names_are_reported_as_ambiguous ... ok
+test process_list_reports_the_fixture ... ok
+test lists_processes_and_opens_the_current_process_by_name ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/queries.rs (target/debug/build/memdiver-integration-tests/065e63e5be6bd0d5/out/queries-065e63e5be6bd0d5)
+
+running 6 tests
+test empty_protection_ranges_are_rejected ... ok
+test changing_protection_is_unsupported_on_linux ... ok
+test regions_cover_the_fixture_buffer_and_are_sorted ... ok
+test snapshot_maps_match_the_vectors ... ok
+test linux_special_mappings_are_private_and_paths_are_absolute ... ok
+test modules_include_the_fixture_executable ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/read_write.rs (target/debug/build/memdiver-integration-tests/6ce85ff1ace81e2b/out/read_write-6ce85ff1ace81e2b)
+
+running 13 tests
+test batch_errors_identify_the_failing_entry ... ok
+test batch_reads_and_writes_work_in_order ... ok
+test reads_subranges_and_unaligned_typed_values ... ok
+test rejects_overflowing_ranges_without_an_os_call ... ok
+test reports_allocation_failure_for_impossible_buffers ... ok
+test short_read_at_a_mapping_boundary_reports_partial ... ok
+test typed_values_round_trip_through_the_target ... ok
+test reports_unmapped_reads_and_writes_with_context ... ok
+test reads_entire_buffer_two_ways ... ok
+test read_only_batch_writes_are_rejected ... ok
+test works_concurrently_from_multiple_threads ... ok
+test writes_are_visible_to_the_target_process ... ok
+test zero_length_operations_do_not_touch_the_target ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scanning.rs (target/debug/build/memdiver-integration-tests/cdbb25e9f233bbf1/out/scanning-cdbb25e9f233bbf1)
+
+running 10 tests
+test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
+test zero_sized_value_scan_is_rejected ... ok
+test module_at_reports_module_bounds ... ok
+test find_pattern_enumerates_all_modules ... ok
+test wildcard_and_nibble_masks_match ... ok
+test finds_pattern_across_adjacent_readable_mappings ... ok
+test result_limit_is_enforced ... ok
+test alignment_and_result_limit_are_applied ... ok
+test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
+test finds_typed_values_in_memory_and_modules ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/signature.rs (target/debug/build/memdiver-integration-tests/bf739c22dc1761f5/out/signature-bf739c22dc1761f5)
+
+running 1 test
+test public_signature_builders_and_scans_work_without_a_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/system.rs (target/debug/build/memdiver-integration-tests/82dda674c78daa58/out/system-82dda674c78daa58)
+
+running 5 tests
+test debug_privilege_is_unsupported_on_linux ... ok
+test device_backed_module_files_are_rejected_before_reading ... ok
+test exec_invalidates_the_pinned_memory_descriptor ... ok
+test resolves_libc_exports ... ok
+test wait_reports_timeout_then_exit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/write_code.rs (target/debug/build/memdiver-integration-tests/3116f0c4c5441aa9/out/write_code-3116f0c4c5441aa9)
+
+running 5 tests
+test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
+test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
+test writes_code_to_the_fixture_heap ... ok
+test zero_length_code_writes_are_no_ops ... ok
+test read_only_handles_reject_non_empty_code_writes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/memdiver-local/ba082384a468b7a1/out/memdiver_local-ba082384a468b7a1)
+
+running 41 tests
+test local::tests::guarded_mode_is_explicitly_unavailable ... ok
+test local::tests::local_address_fits_checks_the_host_pointer_width ... ok
+test local::tests::local_backends_report_the_current_process ... ok
+test local::tests::snapshot_reads_map_local_errors_to_faults ... ok
+test local::tests::scoped_code_write_restores_the_original_protection ... ok
+test local::tests::direct_mode_agrees_with_a_current_process_read ... ok
+test local::tests::unbound_direct_reads_are_refused ... ok
+test local::tests::mapping_boundary_yields_a_partial_read ... ok
+test local::tests::process_self_reads_and_writes_local_storage ... ok
+test platform::tests::composite_errors_keep_both_failures_and_the_count ... ok
+test local::tests::zero_length_writes_and_code_writes_are_no_ops ... ok
+test local::tests::zero_length_reads_are_no_ops_in_every_mode ... ok
+test platform::tests::maps_lines_parse_paths_kinds_and_padding ... ok
+test local::tests::session_batches_reads_and_refuses_reentry ... ok
+test local::tests::wrong_thread_reads_are_refused ... ok
+test platform::tests::volatile_copy_handles_aligned_and_unaligned_sources ... ok
+test region_cache::tests::a_grown_region_answers_without_a_requery ... ok
+test region_cache::tests::a_query_without_an_answer_is_a_refusal ... ok
+test platform::tests::zero_length_code_write_is_a_no_op ... ok
+test region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part ... ok
+test region_cache::tests::adapter_copies_and_maps_faults ... ok
+test local::tests::unmapped_reads_fail_and_queries_report_no_region ... ok
+test region_cache::tests::bad_answers_are_refused_and_not_remembered ... ok
+test region_cache::tests::adapter_distinguishes_backend_failures ... ok
+test region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges ... ok
+test region_cache::tests::core_regions_can_be_constructed ... ok
+test region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing ... ok
+test platform::tests::write_failure_without_restore_problem_is_unchanged ... ok
+test region_cache::tests::empty_lasting_bounds_keep_nothing ... ok
+test region_cache::tests::empty_ranges_are_covered_without_a_query ... ok
+test region_cache::tests::fields_decode_little_endian_and_reject_short_blocks ... ok
+test region_cache::tests::frame_stamp_follows_context_static ... ok
+test platform::tests::restore_only_failure_reports_the_written_length ... ok
+test region_cache::tests::frame_stamp_refuses_unmapped_contexts ... ok
+test region_cache::tests::grown_region_replaces_covered_ranges ... ok
+test region_cache::tests::full_cache_starts_over ... ok
+test region_cache::tests::lasting_bounds_reject_regions_that_cross_them ... ok
+test raw::tests::raw_accessors_work_on_unaligned_storage ... ok
+test region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear ... ok
+test region_cache::tests::lasting_answers_survive_clear ... ok
+test local::tests::process_self_memory_serves_concurrent_readers_and_writers ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/memdiver-sys/bfcfd9c8d3152d22/out/memdiver_sys-bfcfd9c8d3152d22)
+
+running 32 tests
+test linux::tests::a_second_hinted_local_claim_is_refused_not_moved ... ok
+test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
+test linux::tests::classifies_io_errors ... ok
+test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
+test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
+test linux::tests::modules_keep_discontiguous_mappings ... ok
+test linux::tests::modules_merge_executable_mappings_only ... ok
+test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
+test linux::tests::parses_pathname_column_padding ... ok
+test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
+test linux::tests::parses_regular_maps_entry ... ok
+test linux::tests::parses_shared_and_write_only_permissions ... ok
+test linux::tests::parses_stat_and_start_time ... ok
+test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
+test linux::tests::parses_zombie_state ... ok
+test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
+test linux::tests::poll_timeout_rounds_up_and_caps ... ok
+test linux::tests::preserves_non_utf8_mapping_paths ... ok
+test linux::tests::polling_fallback_respects_timeout ... ok
+test linux::tests::rejects_malformed_maps_lines ... ok
+test linux::tests::process_info_reports_identity ... ok
+test linux::tests::rejects_malformed_stat ... ok
+test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
+test linux::tests::special_mappings_have_no_path ... ok
+test tests::error_display_is_the_platform_message ... ok
+test tests::bounded_file_read_enforces_regular_file_and_size ... ok
+test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
+test tests::partial_transfer_count_is_available ... ok
+test tests::protection_flags_are_queryable ... ok
+test tests::protection_supports_set_operations ... ok
+test linux::tests::poll_helper_wakes_and_times_out ... ok
+test linux::tests::polling_fallback_observes_exit ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+cargo test --workspace --doc --all-features
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+   Doc-tests memdiver
+
+running 1 test
+test crates/memdiver/src/lib.rs - (line 13) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.13s; merged doctests compilation took 0.12s
+   Doc-tests memdiver_core
+
+running 1 test
+test crates/memdiver-core/src/lib.rs - (line 51) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test crates/memdiver-core/src/process.rs - process::Process::read_value (line 620) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 0.16s; merged doctests compilation took 0.13s
+   Doc-tests memdiver_image
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests memdiver_local
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests memdiver_sys
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+   Generated /home/user/repos/memdiver/target/doc/memdiver/index.html and 5 other files
+cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
+cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+ci exit: 0
+
+== just wine-test ==
+WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/2b53018fbe77b797/out/memdiver-2b53018fbe77b797.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/inspect.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/67329be28e85d1a4/out/inspect-67329be28e85d1a4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/read_self.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/19160b0786b1dde6/out/read_self-19160b0786b1dde6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-core/cac65741ab728757/out/memdiver_core-cac65741ab728757.exe)
+
+running 120 tests
+test address::tests::checked_arithmetic_reports_overflow ... ok
+test address::tests::checked_host_width_conversions_reject_truncation ... ok
+test address::tests::converts_from_numeric_types ... ok
+test address::tests::formats_as_hex ... ok
+test allocation::tests::covered_detects_overlaps_with_committed_ranges ... ok
+test allocation::tests::freed_allocations_do_not_release_twice ... ok
+test allocation::tests::near_hints_start_closest_and_alternate_sides ... ok
+test allocation::tests::near_search_refuses_when_every_hint_is_taken ... ok
+test allocation::tests::near_search_returns_the_first_successful_attempt ... ok
+test allocation::tests::near_search_skips_hints_outside_the_application_range ... ok
+test allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero ... ok
+test error::tests::alloc_error_preserves_length ... ok
+test error::tests::code_write_error_keeps_both_failures_and_context ... ok
+test error::tests::display_includes_context ... ok
+test error::tests::policy_and_module_errors_carry_context ... ok
+test error::tests::unsupported_display_mentions_platform ... ok
+test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
+test exports::tests::duplicate_module_names_are_ambiguous ... ok
+test exports::tests::keeps_absolute_exec_elf_symbols ... ok
+test exports::tests::malformed_formats_keep_the_parser_source ... ok
+test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
+test exports::tests::prefers_the_default_symbol_version ... ok
+test exports::tests::rebases_dynamic_elf_symbols ... ok
+test exports::tests::rebases_pe_export_rvas ... ok
+test exports::tests::rejects_pe_with_mismatched_image_size ... ok
+test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
+test memory::tests::memory_is_object_safe ... ok
+test module::tests::containment_is_half_open ... ok
+test module::tests::containment_skips_span_gaps ... ok
+test module::tests::exposes_properties ... ok
+test module::tests::map_finds_modules_by_address ... ok
+test module::tests::unique_module_reports_ambiguity ... ok
+test pattern::tests::detects_all_wildcard_patterns ... ok
+test pattern::tests::exact_constructors_round_trip ... ok
+test pattern::tests::finds_overlapping_matches ... ok
+test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
+test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
+test pattern::tests::matching_checks_offsets_and_overflow ... ok
+test pattern::tests::options_are_chainable ... ok
+test pattern::tests::parses_exact_and_wildcard_bytes ... ok
+test pattern::tests::rejects_empty_and_malformed_patterns ... ok
+test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
+test pattern::tests::whitespace_is_optional ... ok
+test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
+test pointer::tests::pointer_addition_respects_target_width ... ok
+test pointer::tests::pointer_width_bytes ... ok
+test process::tests::access_levels_report_writability ... ok
+test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
+test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
+test process::tests::detects_short_reads_and_writes ... ok
+test process::tests::identity_must_match_exactly ... ok
+test process::tests::process_is_send_and_sync ... ok
+test process::tests::unavailable_names_are_never_verified ... ok
+test process::tests::validates_address_ranges ... ok
+test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
+test process_info::tests::exposes_fields ... ok
+test process_info::tests::matches_executable_file_name ... ok
+test process_info::tests::matches_name_using_platform_case_rules ... ok
+test region::tests::containment_is_half_open ... ok
+test region::tests::end_saturates_at_address_space_limit ... ok
+test region::tests::exposes_properties ... ok
+test region::tests::map_finds_regions_by_address ... ok
+test scan::tests::alignment_uses_the_absolute_address ... ok
+test scan::tests::all_wildcard_pattern_matches_every_start ... ok
+test scan::tests::finds_pattern_with_leading_wildcard ... ok
+test scan::tests::matches_overlapping_occurrences ... ok
+test scan::tests::respects_alignment_and_result_limit ... ok
+test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
+test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
+test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
+test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
+test scan::tests::skips_failed_chunk_reads ... ok
+test signature::tests::expected_rva_is_mandatory_evidence ... ok
+test signature::tests::exposes_signature_metadata ... ok
+test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
+test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
+test signature::tests::matches_do_not_cross_sections ... ok
+test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
+test signature::tests::null_and_out_of_image_address_operands_fail ... ok
+test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
+test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
+test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
+test signature::tests::section_filters_select_only_eligible_sections ... ok
+test signature::tests::truncated_sections_report_signature_read_errors ... ok
+test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
+test signature::tests::resolution_failure_types_are_distinguishable ... ok
+test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
+test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
+test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
+test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
+test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
+test testing::tests::buffer_memory_bounds_are_enforced ... ok
+test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
+test testing::tests::buffer_memory_reads_and_writes ... ok
+test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
+test testing::tests::injected_faults_fire_before_mapping_checks ... ok
+test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
+test testing::tests::pointers_respect_target_width ... ok
+test testing::tests::read_only_regions_reject_writes ... ok
+test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
+test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
+test testing::tests::unterminated_strings_fail_strict_reads ... ok
+test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
+test wine::tests::a_command_line_alone_never_matches ... ok
+test wine::tests::accepts_a_wine_process_that_maps_the_game ... ok
+test wine::tests::classifies_an_exact_image_name ... ok
+test wine::tests::extracts_unix_and_windows_base_names ... ok
+test wine::tests::finds_the_image_base_below_the_text_mapping ... ok
+test wine::tests::ignores_non_executable_and_unrelated_mappings ... ok
+test wine::tests::maps_parsing_decodes_paths_lossily_off_unix ... ok
+test wine::tests::maps_parsing_skips_the_padded_inode_column ... ok
+test wine::tests::matches_only_the_file_name ... ok
+test wine::tests::recognises_wine_and_proton_processes ... ok
+test scan::tests::finds_pattern_across_chunk_boundary ... ok
+test wine::tests::rejects_a_launcher_that_only_mentions_the_game ... ok
+test wine::tests::tolerates_the_fifteen_character_comm_limit ... ok
+test pattern::tests::rejects_oversized_patterns ... ok
+test pattern::tests::accepts_the_exact_pattern_limit ... ok
+test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
+
+test result: ok. 120 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-image/e6f5960a6e6a64d4/out/memdiver_image-e6f5960a6e6a64d4.exe)
+
+running 20 tests
+test tests::decodes_imports_by_ordinal ... ok
+test tests::decodes_imports_for_both_widths ... ok
+test tests::decodes_named_ordinal_and_forwarded_exports ... ok
+test tests::directories_are_bounded_by_the_optional_header ... ok
+test tests::exposes_all_header_metadata_and_directory_state ... ok
+test tests::loaded_layout_translates_and_decodes_rvas ... ok
+test tests::parses_pe32_and_pe32_plus_headers ... ok
+test tests::rejects_corrupt_headers ... ok
+test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
+test tests::rejects_bad_export_tables_without_panicking ... ok
+test tests::rejects_zero_sections_and_hostile_rvas ... ok
+test tests::deterministic_hostile_mutations_never_panic ... ok
+test tests::decoded_export_string_budget_rejects_repeated_names ... ok
+test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
+test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
+test tests::parses_real_pe_executable_when_available ... ok
+test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
+test tests::translates_rvas_and_sections ... ok
+test tests::unterminated_import_descriptors_are_an_error ... ok
+test tests::never_panics_on_truncated_input ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/bin/memdiver-fixture.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/589584fe30597a5b/out/memdiver_fixture-589584fe30597a5b.exe)
+
+running 2 tests
+test tests::hex_encodes_lowercase ... ok
+test tests::pattern_is_deterministic_and_wraps ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/90b92b6c2955f4b6/out/allocation-90b92b6c2955f4b6.exe)
+
+running 7 tests
+test dropped_allocations_are_released ... ok
+test executable_allocations_report_their_protection ... ok
+test impossible_allocation_requests_are_refused ... ok
+test local_allocations_round_trip_and_free_exactly_once ... ok
+test local_near_allocations_lie_within_the_signed_window ... ok
+test protect_local_reports_the_previous_protection ... ok
+test remote::remote_allocation_semantics_match_the_platform ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/discovery.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/06d8063acc67665b/out/discovery-06d8063acc67665b.exe)
+
+running 1 test
+test discovery_finds_the_fixture_and_verifies_the_open ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/lifecycle.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/0680048932be3708/out/lifecycle-0680048932be3708.exe)
+
+running 6 tests
+test opening_a_nonexistent_process_reports_not_found ... ok
+test self_access_works_and_matches_regions ... ok
+test handle_reflects_the_process_lifecycle ... ok
+test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
+test opening_an_exited_process_is_rejected ... ok
+test scanning_a_dead_process_is_an_error ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/local_memory.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/c36474e0504bc157/out/local_memory-c36474e0504bc157.exe)
+
+running 8 tests
+test access_memory_adapts_the_buffer_test_double ... ok
+test direct_reads_need_a_binding_and_agree_with_process_self ... ok
+test unmapped_process_self_reads_fail_with_context ... ok
+test unmapped_queries_return_no_region ... ok
+test scoped_local_code_write_restores_the_original_protection ... ok
+test zero_length_operations_are_no_ops ... ok
+test local_regions_report_kind_and_paths ... ok
+test process_self_round_trips_local_storage ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/memory_trait.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/8a6689b04757fdaa/out/memory_trait-8a6689b04757fdaa.exe)
+
+running 3 tests
+test sparse_buffer_faults_prove_failures_are_structured ... ok
+test typed_helpers_write_code_and_chains_share_the_trait ... ok
+test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/navigation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/cff41d7af643e498/out/navigation-cff41d7af643e498.exe)
+
+running 8 tests
+test c_string_prefix_at_a_mapping_boundary ... ok
+test detects_pointer_width_and_resolves_chains ... ok
+test long_strings_span_read_chunks ... ok
+test pointer_chain_null_pointer_is_reported ... ok
+test pointer_chain_overflow_is_reported ... ok
+test reads_32_bit_pointers_on_any_host ... ok
+test reads_bounded_c_strings ... ok
+test reads_bounded_utf16_strings ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/process_selection.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/3157b14c93580319/out/process_selection-3157b14c93580319.exe)
+
+running 6 tests
+test unknown_process_name_is_reported ... ok
+test process_list_reports_the_fixture ... ok
+test read_only_handles_can_read_but_not_write_or_protect ... ok
+test read_only_open_still_exposes_identity ... ok
+test lists_processes_and_opens_the_current_process_by_name ... ok
+test duplicate_process_names_are_reported_as_ambiguous ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/queries.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/5d30533edee2e15c/out/queries-5d30533edee2e15c.exe)
+
+running 5 tests
+test empty_protection_ranges_are_rejected ... ok
+test modules_include_the_fixture_executable ... ok
+test protection_can_be_changed_and_restored_on_windows ... ok
+test regions_cover_the_fixture_buffer_and_are_sorted ... ok
+test snapshot_maps_match_the_vectors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/read_write.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/0ae2d05ad4458ecb/out/read_write-0ae2d05ad4458ecb.exe)
+
+running 13 tests
+test batch_errors_identify_the_failing_entry ... ok
+test batch_reads_and_writes_work_in_order ... ok
+test read_only_batch_writes_are_rejected ... ok
+test reads_entire_buffer_two_ways ... ok
+test rejects_overflowing_ranges_without_an_os_call ... ok
+test reads_subranges_and_unaligned_typed_values ... ok
+test reports_allocation_failure_for_impossible_buffers ... ok
+test short_read_at_a_mapping_boundary_reports_partial ... ok
+test reports_unmapped_reads_and_writes_with_context ... ok
+test typed_values_round_trip_through_the_target ... ok
+test works_concurrently_from_multiple_threads ... ok
+test writes_are_visible_to_the_target_process ... ok
+test zero_length_operations_do_not_touch_the_target ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/scanning.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/243b00ea6b8f44f0/out/scanning-243b00ea6b8f44f0.exe)
+
+running 10 tests
+test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
+test module_at_reports_module_bounds ... ok
+test zero_sized_value_scan_is_rejected ... ok
+test alignment_and_result_limit_are_applied ... ok
+test finds_pattern_across_adjacent_readable_mappings ... ok
+test find_pattern_enumerates_all_modules ... ok
+test wildcard_and_nibble_masks_match ... ok
+test result_limit_is_enforced ... ok
+test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
+test finds_typed_values_in_memory_and_modules ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests/signature.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/c43c11d788bbc497/out/signature-c43c11d788bbc497.exe)
+
+running 2 tests
+test public_signature_builders_and_scans_work_without_a_process ... ok
+test live_module_resolution_matches_offline_file_evidence ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/system.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/9a106ebd4935d465/out/system-9a106ebd4935d465.exe)
+
+running 3 tests
+test debug_privilege_helper_is_opt_in ... ok
+test resolves_ntdll_exports ... ok
+test wait_reports_timeout_then_exit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/write_code.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/132be64ba61f6b2b/out/write_code-132be64ba61f6b2b.exe)
+
+running 8 tests
+test read_only_handles_reject_non_empty_code_writes ... ok
+test concurrent_code_writes_to_one_page_restore_protection ... ok
+test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
+test multi_page_code_write_restores_differing_protections ... ok
+test writes_code_to_the_fixture_heap ... ok
+test zero_length_code_writes_are_no_ops ... ok
+test writes_to_read_only_executable_code_and_restores_protection ... ok
+test unaligned_multi_page_code_write_restores_both_pages ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-local/c43aadf64ae22bc6/out/memdiver_local-c43aadf64ae22bc6.exe)
+
+running 43 tests
+test local::tests::guarded_mode_is_explicitly_unavailable ... ok
+test local::tests::direct_mode_agrees_with_a_current_process_read ... ok
+test local::tests::local_address_fits_checks_the_host_pointer_width ... ok
+test local::tests::local_backends_report_the_current_process ... ok
+test local::tests::scoped_code_write_restores_the_original_protection ... ok
+test local::tests::snapshot_reads_map_local_errors_to_faults ... ok
+test local::tests::session_batches_reads_and_refuses_reentry ... ok
+test local::tests::process_self_reads_and_writes_local_storage ... ok
+test local::tests::mapping_boundary_yields_a_partial_read ... ok
+test local::tests::unbound_direct_reads_are_refused ... ok
+test local::tests::windows_guard::writable_guard_refuses_ranges_across_regions ... ok
+test local::tests::unmapped_reads_fail_and_queries_report_no_region ... ok
+test local::tests::windows_guard::writable_guard_covers_a_multi_page_range_and_restores_it ... ok
+test local::tests::zero_length_reads_are_no_ops_in_every_mode ... ok
+test local::tests::zero_length_writes_and_code_writes_are_no_ops ... ok
+test platform::tests::composite_errors_keep_both_failures_and_the_count ... ok
+test platform::tests::region_kinds_follow_the_allocation_type ... ok
+test platform::tests::restore_only_failure_reports_the_written_length ... ok
+test local::tests::wrong_thread_reads_are_refused ... ok
+test platform::tests::volatile_copy_handles_aligned_and_unaligned_sources ... ok
+test platform::tests::write_failure_without_restore_problem_is_unchanged ... ok
+test platform::tests::zero_length_code_write_is_a_no_op ... ok
+test raw::tests::raw_accessors_work_on_unaligned_storage ... ok
+test region_cache::tests::a_grown_region_answers_without_a_requery ... ok
+test region_cache::tests::a_query_without_an_answer_is_a_refusal ... ok
+test region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part ... ok
+test region_cache::tests::adapter_copies_and_maps_faults ... ok
+test region_cache::tests::adapter_distinguishes_backend_failures ... ok
+test region_cache::tests::bad_answers_are_refused_and_not_remembered ... ok
+test region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges ... ok
+test region_cache::tests::core_regions_can_be_constructed ... ok
+test region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing ... ok
+test region_cache::tests::empty_lasting_bounds_keep_nothing ... ok
+test region_cache::tests::empty_ranges_are_covered_without_a_query ... ok
+test region_cache::tests::fields_decode_little_endian_and_reject_short_blocks ... ok
+test region_cache::tests::frame_stamp_follows_context_static ... ok
+test region_cache::tests::frame_stamp_refuses_unmapped_contexts ... ok
+test region_cache::tests::full_cache_starts_over ... ok
+test region_cache::tests::grown_region_replaces_covered_ranges ... ok
+test region_cache::tests::lasting_answers_survive_clear ... ok
+test region_cache::tests::lasting_bounds_reject_regions_that_cross_them ... ok
+test region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear ... ok
+test local::tests::process_self_memory_serves_concurrent_readers_and_writers ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-sys/58b1342f41a9ab74/out/memdiver_sys-58b1342f41a9ab74.exe)
+
+running 19 tests
+test tests::error_display_is_the_platform_message ... ok
+test tests::partial_transfer_count_is_available ... ok
+test tests::protection_flags_are_queryable ... ok
+test tests::protection_supports_set_operations ... ok
+test windows::tests::checks_address_bounds ... ok
+test windows::tests::a_second_hinted_local_claim_is_refused_not_moved ... ok
+test windows::tests::checks_module_containment ... ok
+test windows::tests::classifies_missing_files_as_not_found ... ok
+test tests::bounded_file_read_enforces_regular_file_and_size ... ok
+test windows::tests::classifies_no_access_as_invalid_address ... ok
+test windows::tests::converts_wide_strings ... ok
+test windows::tests::classifies_partial_copy_as_invalid_address ... ok
+test windows::tests::finite_timeouts_never_become_infinite ... ok
+test windows::tests::maps_machine_types_to_pointer_width ... ok
+test windows::tests::maps_page_protections ... ok
+test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
+test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
+test windows::tests::rejects_network_and_device_module_paths ... ok
+test windows::tests::rejects_unrepresentable_protections ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver/13c949fe9cce3162/out/memdiver-13c949fe9cce3162.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/inspect.rs (target/i686-pc-windows-gnu/debug/build/memdiver/c4c60beb8f8cba1f/out/inspect-c4c60beb8f8cba1f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/read_self.rs (target/i686-pc-windows-gnu/debug/build/memdiver/9cd9b1a550ab3e14/out/read_self-9cd9b1a550ab3e14.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-core/63aae1271e9fb654/out/memdiver_core-63aae1271e9fb654.exe)
+
+running 120 tests
+test address::tests::checked_arithmetic_reports_overflow ... ok
+test address::tests::checked_host_width_conversions_reject_truncation ... ok
+test address::tests::converts_from_numeric_types ... ok
+test address::tests::formats_as_hex ... ok
+test allocation::tests::covered_detects_overlaps_with_committed_ranges ... ok
+test allocation::tests::freed_allocations_do_not_release_twice ... ok
+test allocation::tests::near_hints_start_closest_and_alternate_sides ... ok
+test allocation::tests::near_search_refuses_when_every_hint_is_taken ... ok
+test allocation::tests::near_search_returns_the_first_successful_attempt ... ok
+test allocation::tests::near_search_skips_hints_outside_the_application_range ... ok
+test allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero ... ok
+test error::tests::alloc_error_preserves_length ... ok
+test error::tests::code_write_error_keeps_both_failures_and_context ... ok
+test error::tests::display_includes_context ... ok
+test error::tests::policy_and_module_errors_carry_context ... ok
+test error::tests::unsupported_display_mentions_platform ... ok
+test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
+test exports::tests::duplicate_module_names_are_ambiguous ... ok
+test exports::tests::keeps_absolute_exec_elf_symbols ... ok
+test exports::tests::malformed_formats_keep_the_parser_source ... ok
+test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
+test exports::tests::prefers_the_default_symbol_version ... ok
+test exports::tests::rebases_dynamic_elf_symbols ... ok
+test exports::tests::rebases_pe_export_rvas ... ok
+test exports::tests::rejects_pe_with_mismatched_image_size ... ok
+test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
+test memory::tests::memory_is_object_safe ... ok
+test module::tests::containment_is_half_open ... ok
+test module::tests::containment_skips_span_gaps ... ok
+test module::tests::exposes_properties ... ok
+test module::tests::map_finds_modules_by_address ... ok
+test module::tests::unique_module_reports_ambiguity ... ok
+test pattern::tests::detects_all_wildcard_patterns ... ok
+test pattern::tests::exact_constructors_round_trip ... ok
+test pattern::tests::finds_overlapping_matches ... ok
+test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
+test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
+test pattern::tests::matching_checks_offsets_and_overflow ... ok
+test pattern::tests::options_are_chainable ... ok
+test pattern::tests::parses_exact_and_wildcard_bytes ... ok
+test pattern::tests::rejects_empty_and_malformed_patterns ... ok
+test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
+test pattern::tests::whitespace_is_optional ... ok
+test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
+test pointer::tests::pointer_addition_respects_target_width ... ok
+test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
+test pointer::tests::pointer_width_bytes ... ok
+test process::tests::access_levels_report_writability ... ok
+test process::tests::detects_short_reads_and_writes ... ok
+test process::tests::identity_must_match_exactly ... ok
+test process::tests::process_is_send_and_sync ... ok
+test process::tests::unavailable_names_are_never_verified ... ok
+test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
+test process::tests::validates_address_ranges ... ok
+test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
+test process_info::tests::exposes_fields ... ok
+test process_info::tests::matches_executable_file_name ... ok
+test process_info::tests::matches_name_using_platform_case_rules ... ok
+test region::tests::containment_is_half_open ... ok
+test region::tests::end_saturates_at_address_space_limit ... ok
+test region::tests::exposes_properties ... ok
+test region::tests::map_finds_regions_by_address ... ok
+test scan::tests::alignment_uses_the_absolute_address ... ok
+test scan::tests::all_wildcard_pattern_matches_every_start ... ok
+test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
+test scan::tests::finds_pattern_with_leading_wildcard ... ok
+test scan::tests::matches_overlapping_occurrences ... ok
+test scan::tests::respects_alignment_and_result_limit ... ok
+test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
+test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
+test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
+test scan::tests::skips_failed_chunk_reads ... ok
+test signature::tests::expected_rva_is_mandatory_evidence ... ok
+test signature::tests::exposes_signature_metadata ... ok
+test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
+test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
+test signature::tests::matches_do_not_cross_sections ... ok
+test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
+test signature::tests::null_and_out_of_image_address_operands_fail ... ok
+test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
+test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
+test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
+test signature::tests::section_filters_select_only_eligible_sections ... ok
+test signature::tests::resolution_failure_types_are_distinguishable ... ok
+test signature::tests::truncated_sections_report_signature_read_errors ... ok
+test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
+test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
+test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
+test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
+test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
+test testing::tests::buffer_memory_bounds_are_enforced ... ok
+test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
+test testing::tests::buffer_memory_reads_and_writes ... ok
+test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
+test testing::tests::injected_faults_fire_before_mapping_checks ... ok
+test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
+test testing::tests::pointers_respect_target_width ... ok
+test testing::tests::read_only_regions_reject_writes ... ok
+test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
+test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
+test testing::tests::unterminated_strings_fail_strict_reads ... ok
+test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
+test wine::tests::a_command_line_alone_never_matches ... ok
+test wine::tests::accepts_a_wine_process_that_maps_the_game ... ok
+test wine::tests::classifies_an_exact_image_name ... ok
+test scan::tests::finds_pattern_across_chunk_boundary ... ok
+test wine::tests::extracts_unix_and_windows_base_names ... ok
+test wine::tests::finds_the_image_base_below_the_text_mapping ... ok
+test wine::tests::ignores_non_executable_and_unrelated_mappings ... ok
+test wine::tests::maps_parsing_decodes_paths_lossily_off_unix ... ok
+test wine::tests::maps_parsing_skips_the_padded_inode_column ... ok
+test wine::tests::matches_only_the_file_name ... ok
+test wine::tests::recognises_wine_and_proton_processes ... ok
+test wine::tests::rejects_a_launcher_that_only_mentions_the_game ... ok
+test wine::tests::tolerates_the_fifteen_character_comm_limit ... ok
+test pattern::tests::accepts_the_exact_pattern_limit ... ok
+test pattern::tests::rejects_oversized_patterns ... ok
+test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
+
+test result: ok. 120 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-image/8b9fe411c339b077/out/memdiver_image-8b9fe411c339b077.exe)
+
+running 20 tests
+test tests::decodes_imports_for_both_widths ... ok
+test tests::decodes_named_ordinal_and_forwarded_exports ... ok
+test tests::directories_are_bounded_by_the_optional_header ... ok
+test tests::decodes_imports_by_ordinal ... ok
+test tests::exposes_all_header_metadata_and_directory_state ... ok
+test tests::parses_pe32_and_pe32_plus_headers ... ok
+test tests::parses_real_pe_executable_when_available ... ok
+test tests::loaded_layout_translates_and_decodes_rvas ... ok
+test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
+test tests::rejects_corrupt_headers ... ok
+test tests::rejects_bad_export_tables_without_panicking ... ok
+test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
+test tests::translates_rvas_and_sections ... ok
+test tests::rejects_zero_sections_and_hostile_rvas ... ok
+test tests::unterminated_import_descriptors_are_an_error ... ok
+test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
+test tests::deterministic_hostile_mutations_never_panic ... ok
+test tests::decoded_export_string_budget_rejects_repeated_names ... ok
+test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
+test tests::never_panics_on_truncated_input ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/memdiver-fixture.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/b389633c65581c43/out/memdiver_fixture-b389633c65581c43.exe)
+
+running 2 tests
+test tests::hex_encodes_lowercase ... ok
+test tests::pattern_is_deterministic_and_wraps ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/6e1321f0856c01f4/out/allocation-6e1321f0856c01f4.exe)
+
+running 7 tests
+test dropped_allocations_are_released ... ok
+test executable_allocations_report_their_protection ... ok
+test impossible_allocation_requests_are_refused ... ok
+test local_allocations_round_trip_and_free_exactly_once ... ok
+test local_near_allocations_lie_within_the_signed_window ... ok
+test protect_local_reports_the_previous_protection ... ok
+test remote::remote_allocation_semantics_match_the_platform ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/discovery.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/335887d4cb506a09/out/discovery-335887d4cb506a09.exe)
+
+running 1 test
+test discovery_finds_the_fixture_and_verifies_the_open ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/lifecycle.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/44ef660267990d5b/out/lifecycle-44ef660267990d5b.exe)
+
+running 6 tests
+test opening_a_nonexistent_process_reports_not_found ... ok
+test self_access_works_and_matches_regions ... ok
+test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
+test handle_reflects_the_process_lifecycle ... ok
+test opening_an_exited_process_is_rejected ... ok
+test scanning_a_dead_process_is_an_error ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/local_memory.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/76277428cdb876b2/out/local_memory-76277428cdb876b2.exe)
+
+running 8 tests
+test access_memory_adapts_the_buffer_test_double ... ok
+test direct_reads_need_a_binding_and_agree_with_process_self ... ok
+test scoped_local_code_write_restores_the_original_protection ... ok
+test unmapped_process_self_reads_fail_with_context ... ok
+test unmapped_queries_return_no_region ... ok
+test zero_length_operations_are_no_ops ... ok
+test local_regions_report_kind_and_paths ... ok
+test process_self_round_trips_local_storage ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/memory_trait.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/4fb8a29cdc1f9dee/out/memory_trait-4fb8a29cdc1f9dee.exe)
+
+running 3 tests
+test sparse_buffer_faults_prove_failures_are_structured ... ok
+test typed_helpers_write_code_and_chains_share_the_trait ... ok
+test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/navigation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/008ead29e517a0c3/out/navigation-008ead29e517a0c3.exe)
+
+running 8 tests
+test c_string_prefix_at_a_mapping_boundary ... ok
+test detects_pointer_width_and_resolves_chains ... ok
+test pointer_chain_overflow_is_reported ... ok
+test reads_32_bit_pointers_on_any_host ... ok
+test pointer_chain_null_pointer_is_reported ... ok
+test reads_bounded_utf16_strings ... ok
+test reads_bounded_c_strings ... ok
+test long_strings_span_read_chunks ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/process_selection.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/b8fb6b0fb7469bca/out/process_selection-b8fb6b0fb7469bca.exe)
+
+running 6 tests
+test unknown_process_name_is_reported ... ok
+test read_only_handles_can_read_but_not_write_or_protect ... ok
+test process_list_reports_the_fixture ... ok
+test read_only_open_still_exposes_identity ... ok
+test lists_processes_and_opens_the_current_process_by_name ... ok
+test duplicate_process_names_are_reported_as_ambiguous ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/queries.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/5af50bfc6f8b1f26/out/queries-5af50bfc6f8b1f26.exe)
+
+running 5 tests
+test modules_include_the_fixture_executable ... ok
+test snapshot_maps_match_the_vectors ... ok
+test empty_protection_ranges_are_rejected ... ok
+test regions_cover_the_fixture_buffer_and_are_sorted ... ok
+test protection_can_be_changed_and_restored_on_windows ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/read_write.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/3e88e743094c9df6/out/read_write-3e88e743094c9df6.exe)
+
+running 13 tests
+test batch_errors_identify_the_failing_entry ... ok
+test batch_reads_and_writes_work_in_order ... ok
+test reads_entire_buffer_two_ways ... ok
+test reads_subranges_and_unaligned_typed_values ... ok
+test read_only_batch_writes_are_rejected ... ok
+test reports_unmapped_reads_and_writes_with_context ... ok
+test rejects_overflowing_ranges_without_an_os_call ... ok
+test reports_allocation_failure_for_impossible_buffers ... ok
+test typed_values_round_trip_through_the_target ... ok
+test short_read_at_a_mapping_boundary_reports_partial ... ok
+test writes_are_visible_to_the_target_process ... ok
+test zero_length_operations_do_not_touch_the_target ... ok
+test works_concurrently_from_multiple_threads ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/scanning.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/32fb0ab0b95acfaa/out/scanning-32fb0ab0b95acfaa.exe)
+
+running 10 tests
+test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
+test module_at_reports_module_bounds ... ok
+test zero_sized_value_scan_is_rejected ... ok
+test find_pattern_enumerates_all_modules ... ok
+test alignment_and_result_limit_are_applied ... ok
+test finds_pattern_across_adjacent_readable_mappings ... ok
+test wildcard_and_nibble_masks_match ... ok
+test result_limit_is_enforced ... ok
+test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
+test finds_typed_values_in_memory_and_modules ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/signature.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/75b2dec3ead4f3f7/out/signature-75b2dec3ead4f3f7.exe)
+
+running 2 tests
+test public_signature_builders_and_scans_work_without_a_process ... ok
+test live_module_resolution_matches_offline_file_evidence ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/system.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/554daa0d2f70debe/out/system-554daa0d2f70debe.exe)
+
+running 3 tests
+test debug_privilege_helper_is_opt_in ... ok
+test resolves_ntdll_exports ... ok
+test wait_reports_timeout_then_exit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/write_code.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/2f8a1e49641073c9/out/write_code-2f8a1e49641073c9.exe)
+
+running 8 tests
+test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
+test concurrent_code_writes_to_one_page_restore_protection ... ok
+test multi_page_code_write_restores_differing_protections ... ok
+test zero_length_code_writes_are_no_ops ... ok
+test unaligned_multi_page_code_write_restores_both_pages ... ok
+test writes_to_read_only_executable_code_and_restores_protection ... ok
+test read_only_handles_reject_non_empty_code_writes ... ok
+test writes_code_to_the_fixture_heap ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-local/cfc383e07b78521b/out/memdiver_local-cfc383e07b78521b.exe)
+
+running 44 tests
+test local::tests::direct_mode_agrees_with_a_current_process_read ... ok
+test local::tests::local_address_fits_checks_the_host_pointer_width ... ok
+test local::tests::local_backends_report_the_current_process ... ok
+test local::tests::out_of_window_ranges_are_refused_without_touching_memory ... ok
+test local::tests::guarded_mode_is_proven_and_reads_known_bytes ... ok
+test local::tests::scoped_code_write_restores_the_original_protection ... ok
+test local::tests::snapshot_reads_map_local_errors_to_faults ... ok
+test local::tests::session_batches_reads_and_refuses_reentry ... ok
+test local::tests::unmapped_reads_fail_and_queries_report_no_region ... ok
+test local::tests::unbound_direct_reads_are_refused ... ok
+test local::tests::windows_guard::writable_guard_covers_a_multi_page_range_and_restores_it ... ok
+test local::tests::windows_guard::writable_guard_refuses_ranges_across_regions ... ok
+test local::tests::process_self_reads_and_writes_local_storage ... ok
+test local::tests::mapping_boundary_yields_a_partial_read ... ok
+test local::tests::zero_length_reads_are_no_ops_in_every_mode ... ok
+test local::tests::zero_length_writes_and_code_writes_are_no_ops ... ok
+test local::tests::wrong_thread_reads_are_refused ... ok
+test platform::tests::composite_errors_keep_both_failures_and_the_count ... ok
+test platform::tests::region_kinds_follow_the_allocation_type ... ok
+test platform::tests::restore_only_failure_reports_the_written_length ... ok
+test platform::tests::volatile_copy_handles_aligned_and_unaligned_sources ... ok
+test platform::tests::write_failure_without_restore_problem_is_unchanged ... ok
+test platform::tests::zero_length_code_write_is_a_no_op ... ok
+test raw::tests::raw_accessors_work_on_unaligned_storage ... ok
+test region_cache::tests::a_grown_region_answers_without_a_requery ... ok
+test region_cache::tests::a_query_without_an_answer_is_a_refusal ... ok
+test region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part ... ok
+test region_cache::tests::adapter_copies_and_maps_faults ... ok
+test region_cache::tests::adapter_distinguishes_backend_failures ... ok
+test region_cache::tests::bad_answers_are_refused_and_not_remembered ... ok
+test region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges ... ok
+test region_cache::tests::core_regions_can_be_constructed ... ok
+test region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing ... ok
+test region_cache::tests::empty_lasting_bounds_keep_nothing ... ok
+test region_cache::tests::empty_ranges_are_covered_without_a_query ... ok
+test region_cache::tests::fields_decode_little_endian_and_reject_short_blocks ... ok
+test region_cache::tests::frame_stamp_follows_context_static ... ok
+test region_cache::tests::frame_stamp_refuses_unmapped_contexts ... ok
+test region_cache::tests::full_cache_starts_over ... ok
+test region_cache::tests::grown_region_replaces_covered_ranges ... ok
+test region_cache::tests::lasting_answers_survive_clear ... ok
+test local::tests::process_self_memory_serves_concurrent_readers_and_writers ... ok
+test region_cache::tests::lasting_bounds_reject_regions_that_cross_them ... ok
+test region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-sys/b96a6160ec90516f/out/memdiver_sys-b96a6160ec90516f.exe)
+
+running 19 tests
+test tests::error_display_is_the_platform_message ... ok
+test tests::partial_transfer_count_is_available ... ok
+test tests::protection_supports_set_operations ... ok
+test tests::protection_flags_are_queryable ... ok
+test windows::tests::checks_address_bounds ... ok
+test windows::tests::a_second_hinted_local_claim_is_refused_not_moved ... ok
+test windows::tests::checks_module_containment ... ok
+test windows::tests::classifies_missing_files_as_not_found ... ok
+test windows::tests::classifies_partial_copy_as_invalid_address ... ok
+test windows::tests::classifies_no_access_as_invalid_address ... ok
+test windows::tests::converts_wide_strings ... ok
+test windows::tests::finite_timeouts_never_become_infinite ... ok
+test windows::tests::maps_page_protections ... ok
+test windows::tests::maps_machine_types_to_pointer_width ... ok
+test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
+test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
+test windows::tests::rejects_network_and_device_module_paths ... ok
+test tests::bounded_file_read_enforces_regular_file_and_size ... ok
+test windows::tests::rejects_unrepresentable_protections ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+wine-test exit: 0
+
+== cargo test --workspace --all-targets --all-features --release ==
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/release/build/memdiver/855dad4f40e567ea/out/memdiver-855dad4f40e567ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/inspect.rs (target/release/build/memdiver/d31c085e336b7ec7/out/inspect-d31c085e336b7ec7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/read_self.rs (target/release/build/memdiver/523fe021f8de0b65/out/read_self-523fe021f8de0b65)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/memdiver-core/8fad374e9146438b/out/memdiver_core-8fad374e9146438b)
+
+running 120 tests
+test address::tests::checked_arithmetic_reports_overflow ... ok
+test address::tests::checked_host_width_conversions_reject_truncation ... ok
+test address::tests::converts_from_numeric_types ... ok
+test address::tests::formats_as_hex ... ok
+test allocation::tests::covered_detects_overlaps_with_committed_ranges ... ok
+test allocation::tests::freed_allocations_do_not_release_twice ... ok
+test allocation::tests::near_hints_start_closest_and_alternate_sides ... ok
+test allocation::tests::near_search_refuses_when_every_hint_is_taken ... ok
+test allocation::tests::near_search_returns_the_first_successful_attempt ... ok
+test allocation::tests::near_search_skips_hints_outside_the_application_range ... ok
+test allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero ... ok
+test error::tests::alloc_error_preserves_length ... ok
+test error::tests::code_write_error_keeps_both_failures_and_context ... ok
+test error::tests::display_includes_context ... ok
+test error::tests::policy_and_module_errors_carry_context ... ok
+test error::tests::unsupported_display_mentions_platform ... ok
+test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
+test exports::tests::duplicate_module_names_are_ambiguous ... ok
+test exports::tests::keeps_absolute_exec_elf_symbols ... ok
+test exports::tests::malformed_formats_keep_the_parser_source ... ok
+test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
+test exports::tests::prefers_the_default_symbol_version ... ok
+test exports::tests::rebases_dynamic_elf_symbols ... ok
+test exports::tests::rebases_pe_export_rvas ... ok
+test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
+test memory::tests::memory_is_object_safe ... ok
+test module::tests::containment_is_half_open ... ok
+test module::tests::containment_skips_span_gaps ... ok
+test memory::tests::default_is_readable_handles_empty_and_overflowing_ranges ... ok
+test module::tests::exposes_properties ... ok
+test module::tests::map_finds_modules_by_address ... ok
+test module::tests::unique_module_reports_ambiguity ... ok
+test pattern::tests::detects_all_wildcard_patterns ... ok
+test pattern::tests::exact_constructors_round_trip ... ok
+test pattern::tests::finds_overlapping_matches ... ok
+test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
+test pattern::tests::matching_checks_offsets_and_overflow ... ok
+test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
+test pattern::tests::options_are_chainable ... ok
+test pattern::tests::parses_exact_and_wildcard_bytes ... ok
+test pattern::tests::rejects_empty_and_malformed_patterns ... ok
+test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
+test pointer::tests::pointer_width_bytes ... ok
+test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
+test pointer::tests::pointer_addition_respects_target_width ... ok
+test pattern::tests::whitespace_is_optional ... ok
+test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
+test process::tests::access_levels_report_writability ... ok
+test process::tests::detects_short_reads_and_writes ... ok
+test process::tests::identity_must_match_exactly ... ok
+test pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain ... ok
+test process::tests::process_is_send_and_sync ... ok
+test process::tests::unavailable_names_are_never_verified ... ok
+test process::tests::validates_address_ranges ... ok
+test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
+test process_info::tests::exposes_fields ... ok
+test process_info::tests::matches_executable_file_name ... ok
+test process_info::tests::matches_name_using_platform_case_rules ... ok
+test region::tests::containment_is_half_open ... ok
+test region::tests::end_saturates_at_address_space_limit ... ok
+test region::tests::exposes_properties ... ok
+test region::tests::map_finds_regions_by_address ... ok
+test scan::tests::alignment_uses_the_absolute_address ... ok
+test scan::tests::all_wildcard_pattern_matches_every_start ... ok
+test scan::tests::finds_pattern_with_leading_wildcard ... ok
+test scan::tests::matches_overlapping_occurrences ... ok
+test scan::tests::respects_alignment_and_result_limit ... ok
+test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
+test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
+test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
+test scan::tests::skips_failed_chunk_reads ... ok
+test signature::tests::expected_rva_is_mandatory_evidence ... ok
+test signature::tests::exposes_signature_metadata ... ok
+test signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands ... ok
+test signature::tests::file_and_loaded_scans_share_rva_evidence ... ok
+test signature::tests::matches_do_not_cross_sections ... ok
+test signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed ... ok
+test signature::tests::null_and_out_of_image_address_operands_fail ... ok
+test signature::tests::relative_rules_validate_instruction_bounds_and_targets ... ok
+test signature::tests::resolves_address_operands_and_rip_relative_targets ... ok
+test signature::tests::resolution_failure_types_are_distinguishable ... ok
+test signature::tests::resolves_match_match_minus_relative_and_absolute_pointer ... ok
+test signature::tests::section_filters_select_only_eligible_sections ... ok
+test signature::tests::truncated_sections_report_signature_read_errors ... ok
+test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
+test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
+test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
+test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
+test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
+test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
+test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
+test testing::tests::buffer_memory_bounds_are_enforced ... ok
+test testing::tests::buffer_memory_reads_and_writes ... ok
+test testing::tests::injected_failures_short_reads_and_counters_are_deterministic ... ok
+test testing::tests::injected_faults_fire_before_mapping_checks ... ok
+test testing::tests::pointer_chains_resolve_and_stop_at_null ... ok
+test testing::tests::pointers_respect_target_width ... ok
+test testing::tests::read_only_regions_reject_writes ... ok
+test testing::tests::sparse_regions_queries_and_protection_are_consistent ... ok
+test testing::tests::typed_alias_helpers_round_trip_without_alignment ... ok
+test scan::tests::finds_pattern_across_chunk_boundary ... ok
+test testing::tests::zero_string_windows_and_fault_parameters_are_rejected ... ok
+test testing::tests::unterminated_strings_fail_strict_reads ... ok
+test wine::tests::a_command_line_alone_never_matches ... ok
+test wine::tests::classifies_an_exact_image_name ... ok
+test wine::tests::accepts_a_wine_process_that_maps_the_game ... ok
+test wine::tests::extracts_unix_and_windows_base_names ... ok
+test wine::tests::finds_the_image_base_below_the_text_mapping ... ok
+test wine::tests::ignores_non_executable_and_unrelated_mappings ... ok
+test wine::tests::maps_parsing_preserves_non_utf8_paths ... ok
+test wine::tests::maps_parsing_skips_the_padded_inode_column ... ok
+test wine::tests::matches_only_the_file_name ... ok
+test wine::tests::recognises_wine_and_proton_processes ... ok
+test wine::tests::rejects_a_launcher_that_only_mentions_the_game ... ok
+test wine::tests::tolerates_the_fifteen_character_comm_limit ... ok
+test pattern::tests::rejects_oversized_patterns ... ok
+test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
+test pattern::tests::accepts_the_exact_pattern_limit ... ok
+test wine::tests::discovers_a_process_named_like_the_game ... ok
+
+test result: ok. 120 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/release/build/memdiver-image/6fbd04190ff1f52f/out/memdiver_image-6fbd04190ff1f52f)
+
+running 20 tests
+test tests::decodes_imports_for_both_widths ... ok
+test tests::decodes_imports_by_ordinal ... ok
+test tests::deterministic_hostile_mutations_never_panic ... ok
+test tests::parses_pe32_and_pe32_plus_headers ... ok
+test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
+test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
+test tests::parses_real_pe_executable_when_available ... ok
+test tests::rejects_bad_export_tables_without_panicking ... ok
+test tests::rejects_corrupt_headers ... ok
+test tests::rejects_zero_sections_and_hostile_rvas ... ok
+test tests::decodes_named_ordinal_and_forwarded_exports ... ok
+test tests::directories_are_bounded_by_the_optional_header ... ok
+test tests::loaded_layout_translates_and_decodes_rvas ... ok
+test tests::never_panics_on_truncated_input ... ok
+test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
+test tests::exposes_all_header_metadata_and_directory_state ... ok
+test tests::translates_rvas_and_sections ... ok
+test tests::unterminated_import_descriptors_are_an_error ... ok
+test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
+test tests::decoded_export_string_budget_rejects_repeated_names ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/memdiver-fixture.rs (target/release/build/memdiver-integration-tests/42680cac7d5769ff/out/memdiver_fixture-42680cac7d5769ff)
+
+running 2 tests
+test tests::hex_encodes_lowercase ... ok
+test tests::pattern_is_deterministic_and_wraps ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocation.rs (target/release/build/memdiver-integration-tests/af724a78d7cf8a36/out/allocation-af724a78d7cf8a36)
+
+running 7 tests
+test dropped_allocations_are_released ... ok
+test impossible_allocation_requests_are_refused ... ok
+test local_allocations_round_trip_and_free_exactly_once ... ok
+test executable_allocations_report_their_protection ... ok
+test protect_local_reports_the_previous_protection ... ok
+test remote::remote_allocation_semantics_match_the_platform ... ok
+test local_near_allocations_lie_within_the_signed_window ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/discovery.rs (target/release/build/memdiver-integration-tests/f9043f1a7c50bcde/out/discovery-f9043f1a7c50bcde)
+
+running 1 test
+test discovery_finds_the_fixture_and_verifies_the_open ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/lifecycle.rs (target/release/build/memdiver-integration-tests/ce0dc09a6d9b3612/out/lifecycle-ce0dc09a6d9b3612)
+
+running 5 tests
+test opening_a_nonexistent_process_reports_not_found ... ok
+test self_access_works_and_matches_regions ... ok
+test handle_reflects_the_process_lifecycle ... ok
+test scanning_a_dead_process_is_an_error ... ok
+test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/local_memory.rs (target/release/build/memdiver-integration-tests/50026d1455a9647e/out/local_memory-50026d1455a9647e)
+
+running 8 tests
+test access_memory_adapts_the_buffer_test_double ... ok
+test local_regions_report_kind_and_paths ... ok
+test unmapped_process_self_reads_fail_with_context ... ok
+test process_self_round_trips_local_storage ... ok
+test scoped_local_code_write_restores_the_original_protection ... ok
+test zero_length_operations_are_no_ops ... ok
+test unmapped_queries_return_no_region ... ok
+test direct_reads_need_a_binding_and_agree_with_process_self ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/memory_trait.rs (target/release/build/memdiver-integration-tests/08c3cf1a1c6d2a9c/out/memory_trait-08c3cf1a1c6d2a9c)
+
+running 3 tests
+test sparse_buffer_faults_prove_failures_are_structured ... ok
+test typed_helpers_write_code_and_chains_share_the_trait ... ok
+test the_same_dyn_code_runs_against_process_and_buffer_memory ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/navigation.rs (target/release/build/memdiver-integration-tests/086000ee848f6a62/out/navigation-086000ee848f6a62)
+
+running 8 tests
+test detects_pointer_width_and_resolves_chains ... ok
+test c_string_prefix_at_a_mapping_boundary ... ok
+test reads_32_bit_pointers_on_any_host ... ok
+test long_strings_span_read_chunks ... ok
+test pointer_chain_overflow_is_reported ... ok
+test reads_bounded_utf16_strings ... ok
+test pointer_chain_null_pointer_is_reported ... ok
+test reads_bounded_c_strings ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/process_selection.rs (target/release/build/memdiver-integration-tests/89ab833d650f6a70/out/process_selection-89ab833d650f6a70)
+
+running 6 tests
+test read_only_open_still_exposes_identity ... ok
+test read_only_handles_can_read_but_not_write_or_protect ... ok
+test unknown_process_name_is_reported ... ok
+test duplicate_process_names_are_reported_as_ambiguous ... ok
+test process_list_reports_the_fixture ... ok
+test lists_processes_and_opens_the_current_process_by_name ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/queries.rs (target/release/build/memdiver-integration-tests/6c96bdb169491f1b/out/queries-6c96bdb169491f1b)
+
+running 6 tests
+test changing_protection_is_unsupported_on_linux ... ok
+test empty_protection_ranges_are_rejected ... ok
+test regions_cover_the_fixture_buffer_and_are_sorted ... ok
+test modules_include_the_fixture_executable ... ok
+test linux_special_mappings_are_private_and_paths_are_absolute ... ok
+test snapshot_maps_match_the_vectors ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/read_write.rs (target/release/build/memdiver-integration-tests/851753525e6cfffa/out/read_write-851753525e6cfffa)
+
+running 13 tests
+test batch_errors_identify_the_failing_entry ... ok
+test reports_allocation_failure_for_impossible_buffers ... ok
+test batch_reads_and_writes_work_in_order ... ok
+test reads_subranges_and_unaligned_typed_values ... ok
+test short_read_at_a_mapping_boundary_reports_partial ... ok
+test rejects_overflowing_ranges_without_an_os_call ... ok
+test read_only_batch_writes_are_rejected ... ok
+test reports_unmapped_reads_and_writes_with_context ... ok
+test reads_entire_buffer_two_ways ... ok
+test writes_are_visible_to_the_target_process ... ok
+test typed_values_round_trip_through_the_target ... ok
+test zero_length_operations_do_not_touch_the_target ... ok
+test works_concurrently_from_multiple_threads ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scanning.rs (target/release/build/memdiver-integration-tests/4ada4e86f0b1b5a0/out/scanning-4ada4e86f0b1b5a0)
+
+running 10 tests
+test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
+test module_at_reports_module_bounds ... ok
+test zero_sized_value_scan_is_rejected ... ok
+test find_pattern_enumerates_all_modules ... ok
+test finds_pattern_across_adjacent_readable_mappings ... ok
+test result_limit_is_enforced ... ok
+test alignment_and_result_limit_are_applied ... ok
+test wildcard_and_nibble_masks_match ... ok
+test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
+test finds_typed_values_in_memory_and_modules ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/signature.rs (target/release/build/memdiver-integration-tests/166f2c63c98d44f5/out/signature-166f2c63c98d44f5)
+
+running 1 test
+test public_signature_builders_and_scans_work_without_a_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/system.rs (target/release/build/memdiver-integration-tests/86655de904de1f2a/out/system-86655de904de1f2a)
+
+running 5 tests
+test debug_privilege_is_unsupported_on_linux ... ok
+test device_backed_module_files_are_rejected_before_reading ... ok
+test exec_invalidates_the_pinned_memory_descriptor ... ok
+test resolves_libc_exports ... ok
+test wait_reports_timeout_then_exit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/write_code.rs (target/release/build/memdiver-integration-tests/f269c24cc901928c/out/write_code-f269c24cc901928c)
+
+running 5 tests
+test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
+test zero_length_code_writes_are_no_ops ... ok
+test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
+test writes_code_to_the_fixture_heap ... ok
+test read_only_handles_reject_non_empty_code_writes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/memdiver-local/6fa7b6824e3486f8/out/memdiver_local-6fa7b6824e3486f8)
+
+running 41 tests
+test local::tests::guarded_mode_is_explicitly_unavailable ... ok
+test local::tests::local_backends_report_the_current_process ... ok
+test local::tests::local_address_fits_checks_the_host_pointer_width ... ok
+test local::tests::direct_mode_agrees_with_a_current_process_read ... ok
+test local::tests::process_self_reads_and_writes_local_storage ... ok
+test local::tests::scoped_code_write_restores_the_original_protection ... ok
+test local::tests::snapshot_reads_map_local_errors_to_faults ... ok
+test local::tests::mapping_boundary_yields_a_partial_read ... ok
+test local::tests::unmapped_reads_fail_and_queries_report_no_region ... ok
+test local::tests::unbound_direct_reads_are_refused ... ok
+test local::tests::zero_length_writes_and_code_writes_are_no_ops ... ok
+test platform::tests::composite_errors_keep_both_failures_and_the_count ... ok
+test platform::tests::maps_lines_parse_paths_kinds_and_padding ... ok
+test local::tests::session_batches_reads_and_refuses_reentry ... ok
+test platform::tests::volatile_copy_handles_aligned_and_unaligned_sources ... ok
+test local::tests::wrong_thread_reads_are_refused ... ok
+test local::tests::zero_length_reads_are_no_ops_in_every_mode ... ok
+test platform::tests::write_failure_without_restore_problem_is_unchanged ... ok
+test raw::tests::raw_accessors_work_on_unaligned_storage ... ok
+test region_cache::tests::a_grown_region_answers_without_a_requery ... ok
+test platform::tests::restore_only_failure_reports_the_written_length ... ok
+test region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part ... ok
+test platform::tests::zero_length_code_write_is_a_no_op ... ok
+test region_cache::tests::adapter_distinguishes_backend_failures ... ok
+test region_cache::tests::adapter_copies_and_maps_faults ... ok
+test region_cache::tests::empty_ranges_are_covered_without_a_query ... ok
+test region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges ... ok
+test region_cache::tests::core_regions_can_be_constructed ... ok
+test region_cache::tests::a_query_without_an_answer_is_a_refusal ... ok
+test region_cache::tests::fields_decode_little_endian_and_reject_short_blocks ... ok
+test region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing ... ok
+test region_cache::tests::frame_stamp_refuses_unmapped_contexts ... ok
+test region_cache::tests::empty_lasting_bounds_keep_nothing ... ok
+test region_cache::tests::full_cache_starts_over ... ok
+test region_cache::tests::grown_region_replaces_covered_ranges ... ok
+test region_cache::tests::bad_answers_are_refused_and_not_remembered ... ok
+test region_cache::tests::frame_stamp_follows_context_static ... ok
+test region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear ... ok
+test region_cache::tests::lasting_answers_survive_clear ... ok
+test region_cache::tests::lasting_bounds_reject_regions_that_cross_them ... ok
+test local::tests::process_self_memory_serves_concurrent_readers_and_writers ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/release/build/memdiver-sys/f07fc5f801fcdebb/out/memdiver_sys-f07fc5f801fcdebb)
+
+running 32 tests
+test linux::tests::a_second_hinted_local_claim_is_refused_not_moved ... ok
+test linux::tests::classifies_io_errors ... ok
+test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
+test linux::tests::modules_keep_discontiguous_mappings ... ok
+test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
+test linux::tests::modules_merge_executable_mappings_only ... ok
+test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
+test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
+test linux::tests::parses_pathname_column_padding ... ok
+test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
+test linux::tests::parses_regular_maps_entry ... ok
+test linux::tests::parses_shared_and_write_only_permissions ... ok
+test linux::tests::parses_stat_and_start_time ... ok
+test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
+test linux::tests::parses_zombie_state ... ok
+test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
+test linux::tests::poll_timeout_rounds_up_and_caps ... ok
+test linux::tests::preserves_non_utf8_mapping_paths ... ok
+test linux::tests::rejects_malformed_maps_lines ... ok
+test linux::tests::polling_fallback_respects_timeout ... ok
+test linux::tests::process_info_reports_identity ... ok
+test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
+test linux::tests::special_mappings_have_no_path ... ok
+test linux::tests::rejects_malformed_stat ... ok
+test tests::error_display_is_the_platform_message ... ok
+test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
+test tests::partial_transfer_count_is_available ... ok
+test tests::bounded_file_read_enforces_regular_file_and_size ... ok
+test tests::protection_flags_are_queryable ... ok
+test tests::protection_supports_set_operations ... ok
+test linux::tests::poll_helper_wakes_and_times_out ... ok
+test linux::tests::polling_fallback_observes_exit ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+release tests exit: 0
+
+== just package ==
+cargo package --list --allow-dirty -p memdiver-sys
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE-APACHE
+LICENSE-MIT
+README.md
+src/lib.rs
+src/linux.rs
+src/maps.rs
+src/windows.rs
+cargo package --list --allow-dirty -p memdiver-image
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE-APACHE
+LICENSE-MIT
+README.md
+src/lib.rs
+cargo package --list --allow-dirty -p memdiver-local
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE-APACHE
+LICENSE-MIT
+README.md
+src/guarded_copy.rs
+src/lib.rs
+src/local.rs
+src/platform.rs
+src/raw.rs
+src/region_cache.rs
+cargo package --list --allow-dirty -p memdiver-core
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE-APACHE
+LICENSE-MIT
+README.md
+src/address.rs
+src/allocation.rs
+src/batch.rs
+src/error.rs
+src/exports.rs
+src/lib.rs
+src/memory.rs
+src/module.rs
+src/pattern.rs
+src/pointer.rs
+src/privilege.rs
+src/process.rs
+src/process_info.rs
+src/region.rs
+src/scan.rs
+src/signature.rs
+src/strings.rs
+src/testing.rs
+src/value.rs
+src/wait.rs
+src/wine.rs
+cargo package --list --allow-dirty -p memdiver
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE-APACHE
+LICENSE-MIT
+README.md
+examples/inspect.rs
+examples/read_self.rs
+src/lib.rs
+package exit: 0
+
+== downstream memdiver-call compatibility ==
+scratch copy at target/compat/memdiver-call with memdiver pinned to this 0.4.0 checkout
+linux suites ok: 7
+wine x86_64 suites ok: 7
+wine i686 suites ok: 7
+
+Verification limits: Windows behavior was exercised under Wine (x86_64 and i686 prefixes), not on native Windows. The downstream memdiver-call scratch copy was run on Linux and both Wine targets against this 0.4.0 checkout and is fully green; it is never committed. No live-game validation is included. Publishing is owner-authorized for 0.4.0 in dependency order: memdiver-sys, memdiver-image, memdiver-core, memdiver-local, memdiver.
+
+== downstream raw output: cargo test --workspace (Linux) ==
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/debug/build/memdiver-call/ee32700d21d2054d/out/memdiver_call-ee32700d21d2054d)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/debug/build/memdiver-call-sys/6e900e23a177318e/out/memdiver_call_sys-6e900e23a177318e)
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/memdiver-call-fixture.rs (target/compat/memdiver-call/target/debug/build/memdiver-call-tests/3f4b497ce617abfd/out/memdiver_call_fixture-3f4b497ce617abfd)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/remote_call.rs (target/compat/memdiver-call/target/debug/build/memdiver-call-tests/37941488c4028d7b/out/remote_call-37941488c4028d7b)
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+     Running tests/wine32.rs (target/compat/memdiver-call/target/debug/build/memdiver-call-tests/49fc15c09e5de96d/out/wine32-49fc15c09e5de96d)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+linux exit: 0
+
+== downstream raw output: wine x86_64 ==
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/x86_64-pc-windows-gnu/debug/build/memdiver-call/36b752c5498224c9/out/memdiver_call-36b752c5498224c9.exe)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/x86_64-pc-windows-gnu/debug/build/memdiver-call-sys/5e7f9c273175524a/out/memdiver_call_sys-5e7f9c273175524a.exe)
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/memdiver-call-fixture.rs (target/compat/memdiver-call/target/x86_64-pc-windows-gnu/debug/build/memdiver-call-tests/352895aaa0626ca0/out/memdiver_call_fixture-352895aaa0626ca0.exe)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/remote_call.rs (target/compat/memdiver-call/target/x86_64-pc-windows-gnu/debug/build/memdiver-call-tests/a55f0d9a7ba85476/out/remote_call-a55f0d9a7ba85476.exe)
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests/wine32.rs (target/compat/memdiver-call/target/x86_64-pc-windows-gnu/debug/build/memdiver-call-tests/4bb4585902d3d60c/out/wine32-4bb4585902d3d60c.exe)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+wine x86_64 exit: 0
+
+== downstream raw output: wine i686 ==
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/i686-pc-windows-gnu/debug/build/memdiver-call/4f2aedbfb7a855b9/out/memdiver_call-4f2aedbfb7a855b9.exe)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/compat/memdiver-call/target/i686-pc-windows-gnu/debug/build/memdiver-call-sys/5223466d475ebbb0/out/memdiver_call_sys-5223466d475ebbb0.exe)
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/memdiver-call-fixture.rs (target/compat/memdiver-call/target/i686-pc-windows-gnu/debug/build/memdiver-call-tests/bb87e0ed450998ec/out/memdiver_call_fixture-bb87e0ed450998ec.exe)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/remote_call.rs (target/compat/memdiver-call/target/i686-pc-windows-gnu/debug/build/memdiver-call-tests/99fe71d52c0baee6/out/remote_call-99fe71d52c0baee6.exe)
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+     Running tests/wine32.rs (target/compat/memdiver-call/target/i686-pc-windows-gnu/debug/build/memdiver-call-tests/c5e2d9ab662e1180/out/wine32-c5e2d9ab662e1180.exe)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+wine i686 exit: 0
+
+== owner publish commands (dependency order) ==
+cargo publish -p memdiver-sys
+cargo publish -p memdiver-image
+cargo publish -p memdiver-core
+cargo publish -p memdiver-local
+cargo publish -p memdiver
+
+Downstream programs (handled in their own repositories, after this release): memdiver-call (currently pins memdiver = "0.3"; verified compatible with 0.4.0 in the scratch copy), then hookrys, then memdiver-inject.
