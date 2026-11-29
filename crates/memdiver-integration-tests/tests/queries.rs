@@ -266,7 +266,7 @@ fn protection_can_be_changed_and_restored_on_windows() {
         .process
         .protect(second, target.page_size, previous)
         .expect("restore the second page");
-    assert_eq!(restored, Protection::READ);
+    assert_eq!(restored, Protection::READ | Protection::WRITE);
     let after = fixture
         .process
         .region_at(second)

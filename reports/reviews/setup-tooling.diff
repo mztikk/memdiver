@@ -1,0 +1,1358 @@
+# review snapshot: setup-tooling
+# base commit: dcc128f8a91f5b4241c486ad40141f9671bd235b
+# branch: main
+
+## changed files (status)
+M	AGENTS.md
+M	Cargo.toml
+M	Justfile
+A	STATUS.md
+M	crates/memdiver-core/Cargo.toml
+M	crates/memdiver-integration-tests/tests/queries.rs
+M	crates/memdiver-sys/Cargo.toml
+M	crates/memdiver-sys/src/windows.rs
+M	crates/memdiver/Cargo.toml
+A	docs/extraction/DECISION_LOG.md
+A	docs/extraction/extraction-plan-v2.md
+A	docs/extraction/memory-and-hooking-extraction.md
+A	reports/setup-tooling/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+-homepage = "https://github.com/mztikk/memdiver"
+-homepage.workspace = true
+-homepage.workspace = true
+-homepage.workspace = true
+
+## unsafe delta (added/removed lines mentioning unsafe)
++                             ->  memdiver-local (in-process, unsafe allowed)
++`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
++                        let recovered_ok = unsafe {
++        let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
++        let written = unsafe {
++| Raw pointer reads/writes of game addresses: `cs3_title.rs` (15), `movie_skip.rs` (6), `input_hook.rs`, `cs3_input.rs`, `cs4_input.rs`, `capture.rs` | SenLoom | typed `LocalMemory`/local-pointer accessors; no `unsafe` left in the runtime for game memory |
++memdiver-local   NEW: unsafe in-process backend: ReadProcessMemory-on-self, direct copy + region cache, i686 guarded copy (VEH),
++How the projects hook today: `unsafe extern "<abi>" fn detour(args) -> ret` (`thiscall`, `system`, `win64`, `C`), the original's address in a `static AtomicUsize` that is published by `install_with(|trampoline| ...)` before other threads resume, a `trampoline == 0` guard, the original called through a `transmute` to a typed fn pointer, the body wrapped in `catch_unwind` (`detour_body!`), and the hook leaked with `keep_alive`.
++5. No `catch_unwind` (SenLoom's `detour_body!`), and no `unsafe extern` types.
++Decision (superseded by decision 1 in section 0): none of the prototype is kept. Section 3.1 stays as the evidence for that decision: it shows the interface was unsafe for the real detour patterns. Any macro layer is designed fresh from the two project patterns (typed detour + gateway, published trampoline, catch_unwind, lock-free) rather than from `hookrys-macros`.
++| Quality | production, unit-tested planner on any host | production, host-testable via `TestWriter` | prototype: `println!` debug output in the library, `unwrap`s, `unsafe impl Send/Sync`, no rollback, no relocation guarantees |
++  memdiver-core       safe API (existing, forbid unsafe) + NEW public pattern/image/memory-trait modules
++  memdiver-local      NEW: unsafe in-process backend (guarded copy, direct reader, region cache)
++4. **`memdiver-local`** (unsafe allowed, kept out of the forbid-unsafe core): `LocalMemory` with a mode choice
+
+### BEGIN DIFF
+diff --git a/AGENTS.md b/AGENTS.md
+index 74760f6..47ee113 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -380,3 +380,31 @@ Do this deliberately; do not skip it because the diff is small.
+ * Do not use language or standard-library features newer than the MSRV in
+   library code. Test-only code may still be constrained by the CI MSRV job;
+   prefer the same limits everywhere.
++
++## New workspace layout
++
++```text
++memdiver (façade, examples)  ->  memdiver-core (safe API)      ->  memdiver-sys (OS)
++                             ->  memdiver-image (PE32/PE32+ over &[u8])
++                             ->  memdiver-local (in-process, unsafe allowed)
++memdiver-integration-tests   ->  public API only, fixture binary
++```
++
++`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
++
++## New invariants
++
++19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`.
++20. `Pattern` slice scanning is public and deterministic. `find_unique` returns an error on zero or multiple matches and names the pattern. Patterns carry no game data; anchors and RVAs belong to consumers.
++21. Signature resolution (`Resolve` steps over a matched pattern) is generic: no game-specific section names, build numbers or anchor names. It validates operand offsets and instruction bounds before reading, and fails closed on out-of-range or overflow.
++22. `memdiver-image` parses borrowed bytes with bounds checks on every header, section and directory access. Truncated or hostile input returns an error, never a panic. It accepts both file bytes and copied memory.
++23. `memdiver-local` offers three explicit read modes (current-process `ReadProcessMemory`, direct copy with cached `VirtualQuery` regions, and i686 guarded copy). Each mode's failure modes are documented; the guarded copy's vectored exception handler is installed once and never removed. The direct reader's cache must be invalidated exactly when game code can run again, following Grimoire's existing rule.
++24. Local raw typed accessors use unaligned reads/writes only. Never create a reference to a foreign `T`, and never require the target's alignment.
++25. Allocation policy (near-window search, alignment, retries) lives in `memdiver-core`; `memdiver-sys` only wraps OS calls. `allocate_near` returns an owning handle that frees exactly once. Protection changes restore the exact previous value on every exit path, including errors.
++26. Wine/Proton discovery extends, not replaces, process pinning: a candidate is accepted only after its identity and image name are verified against the opened handle. Unreadable `/proc` fields are not matches.
++
++## Lint and gate additions
++
++- `memdiver-local`: `#![deny(missing_docs)]`, `unsafe_op_in_unsafe_fn = "deny"`, `// SAFETY:` on every unsafe block.
++- Host tests must cover the pure modules (patterns, image, signature resolution) on Linux. Windows mechanisms get cross-checks and Wine runs on i686 and x86_64.
++- `just ci` includes the new crates; add recipes rather than ad-hoc commands. Record Wine and i686 results under `reports/verification/`.
+diff --git a/Cargo.toml b/Cargo.toml
+index aa37fd2..084ceb5 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -9,7 +9,6 @@ rust-version = "1.85"
+ authors = ["Nils Feierabend <mztikk@outlook.de>"]
+ license = "MIT OR Apache-2.0"
+ repository = "https://github.com/mztikk/memdiver"
+-homepage = "https://github.com/mztikk/memdiver"
+ keywords = ["memory", "process", "windows", "linux", "debugging"]
+ categories = ["os", "api-bindings", "development-tools::debugging"]
+ 
+diff --git a/Justfile b/Justfile
+index 814bf5f..01cc5f8 100644
+--- a/Justfile
++++ b/Justfile
+@@ -32,10 +32,17 @@ check: fmt-check clippy test doc-test doc
+ # Type-check every target of the Windows backend from a non-Windows host.
+ windows-check:
+     cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
+ 
+ # Lint every target of the Windows backend from a non-Windows host.
+ windows-clippy:
+     cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++
++# Run Windows x64 and x86 tests in ignored workspace-local Wine prefixes.
++wine-test:
++    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
+ 
+ # The complete local gate, including the Windows cross-checks.
+ ci: check windows-check windows-clippy
+@@ -57,3 +64,11 @@ package:
+     cargo package --list --allow-dirty -p memdiver-sys
+     cargo package --list --allow-dirty -p memdiver-core
+     cargo package --list --allow-dirty -p memdiver
++
++# Stage the current change and create its blocking-review snapshot.
++snapshot id:
++    bash scripts/review-snapshot.sh snapshot {{id}}
++
++# Verify that the staged change equals its reviewed snapshot.
++snapshot-check id:
++    bash scripts/review-snapshot.sh check {{id}}
+diff --git a/STATUS.md b/STATUS.md
+new file mode 100644
+index 0000000..4d3ac54
+--- /dev/null
++++ b/STATUS.md
+@@ -0,0 +1,7 @@
++# Extraction status
++
++- Previous pushed commit: `dcc128f` (`chore agents`; pre-extraction baseline).
++- Previous review task: none.
++- Current phase: setup (`setup-tooling`).
++- Completed phases: none.
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; no crates.io publishing.
+diff --git a/crates/memdiver-core/Cargo.toml b/crates/memdiver-core/Cargo.toml
+index b95bb29..0112f43 100644
+--- a/crates/memdiver-core/Cargo.toml
++++ b/crates/memdiver-core/Cargo.toml
+@@ -7,7 +7,6 @@ rust-version.workspace = true
+ authors.workspace = true
+ license.workspace = true
+ repository.workspace = true
+-homepage.workspace = true
+ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+diff --git a/crates/memdiver-integration-tests/tests/queries.rs b/crates/memdiver-integration-tests/tests/queries.rs
+index ff6ee08..c50416b 100644
+--- a/crates/memdiver-integration-tests/tests/queries.rs
++++ b/crates/memdiver-integration-tests/tests/queries.rs
+@@ -266,7 +266,7 @@ fn protection_can_be_changed_and_restored_on_windows() {
+         .process
+         .protect(second, target.page_size, previous)
+         .expect("restore the second page");
+-    assert_eq!(restored, Protection::READ);
++    assert_eq!(restored, Protection::READ | Protection::WRITE);
+     let after = fixture
+         .process
+         .region_at(second)
+diff --git a/crates/memdiver-sys/Cargo.toml b/crates/memdiver-sys/Cargo.toml
+index 3e2927f..a44305f 100644
+--- a/crates/memdiver-sys/Cargo.toml
++++ b/crates/memdiver-sys/Cargo.toml
+@@ -7,7 +7,6 @@ rust-version.workspace = true
+ authors.workspace = true
+ license.workspace = true
+ repository.workspace = true
+-homepage.workspace = true
+ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+diff --git a/crates/memdiver-sys/src/windows.rs b/crates/memdiver-sys/src/windows.rs
+index d94dfae..757ee94 100644
+--- a/crates/memdiver-sys/src/windows.rs
++++ b/crates/memdiver-sys/src/windows.rs
+@@ -266,11 +266,68 @@ impl ProcessHandle {
+             // pinned handle before classifying so a scan racing process exit
+             // sees ProcessExited and aborts instead of skipping the chunk.
+             self.ensure_alive()?;
++            // Wine can report ERROR_PARTIAL_COPY without setting the byte
++            // count. A region query can still prove the readable prefix when
++            // the request crosses the end of that region.
++            let transferred = if code == ERROR_PARTIAL_COPY && transferred == 0 {
++                match self.readable_region_prefix(address, buffer.len()) {
++                    Some(prefix) if prefix > 0 => {
++                        let mut recovered = 0;
++                        // SAFETY: the pinned handle and address are unchanged,
++                        // and the prefix was bounded by the original buffer.
++                        // The shorter request must succeed completely before
++                        // its count can be exposed as a copied prefix.
++                        let recovered_ok = unsafe {
++                            ReadProcessMemory(
++                                self.handle.as_handle(),
++                                address as *const c_void,
++                                buffer.as_mut_ptr().cast(),
++                                prefix,
++                                &mut recovered,
++                            )
++                        };
++                        if recovered_ok != 0 && recovered == prefix {
++                            recovered
++                        } else {
++                            transferred
++                        }
++                    }
++                    _ => transferred,
++                }
++            } else {
++                transferred
++            };
+             return Err(partial_transfer_error(code, transferred, buffer.len()));
+         }
+         Ok(transferred)
+     }
+ 
++    fn readable_region_prefix(&self, address: usize, requested: usize) -> Option<usize> {
++        // SAFETY: all-zero is a valid initial MEMORY_BASIC_INFORMATION value.
++        let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
++        // SAFETY: the pinned handle is valid and `info` is writable for its
++        // declared size. Failure retains the original transfer error.
++        let written = unsafe {
++            VirtualQueryEx(
++                self.handle.as_handle(),
++                address as *const c_void,
++                &mut info,
++                size_of::<MEMORY_BASIC_INFORMATION>(),
++            )
++        };
++        if written == 0 || info.State != MEM_COMMIT {
++            return None;
++        }
++        let base = info.BaseAddress as usize;
++        let offset = address.checked_sub(base)?;
++        let available = info.RegionSize.checked_sub(offset)?;
++        if available < requested && page_to_protection(info.Protect).is_readable() {
++            Some(available)
++        } else {
++            None
++        }
++    }
++
+     /// Writes up to `buffer.len()` bytes starting at `address`.
+     ///
+     /// Returns the number of bytes transferred. A short transfer is not an
+diff --git a/crates/memdiver/Cargo.toml b/crates/memdiver/Cargo.toml
+index 5e8ba32..fe16a56 100644
+--- a/crates/memdiver/Cargo.toml
++++ b/crates/memdiver/Cargo.toml
+@@ -7,7 +7,6 @@ rust-version.workspace = true
+ authors.workspace = true
+ license.workspace = true
+ repository.workspace = true
+-homepage.workspace = true
+ keywords.workspace = true
+ categories.workspace = true
+ readme = "../../README.md"
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+new file mode 100644
+index 0000000..a57cf66
+--- /dev/null
++++ b/docs/extraction/DECISION_LOG.md
+@@ -0,0 +1,7 @@
++# Extraction decision log
++
++The owner decisions in `extraction-plan-v2.md` section 0 are fixed. This log records only deviations or conflicts discovered during implementation.
++
++## DL-001: baseline Wine correction in setup
++
++The mandatory x86_64 Wine gate exposed an existing failure in `c_string_prefix_at_a_mapping_boundary`: Wine can return `ERROR_PARTIAL_COPY` with a zero transfer count and without copying the prefix. The setup change therefore includes a narrowly scoped sys-layer correction that uses `VirtualQueryEx` to prove a shorter readable region, retries exactly that prefix, and reports it only after a complete successful retry. The same newly executed Wine suite also exposed an incorrect existing test expectation for `Process::protect`: restoring read-only over read/write must return the replaced read/write protection. The assertion is corrected without changing the API or weakening the final-protection check. No extraction design or owner decision changes.
+diff --git a/docs/extraction/extraction-plan-v2.md b/docs/extraction/extraction-plan-v2.md
+new file mode 100644
+index 0000000..5887789
+--- /dev/null
++++ b/docs/extraction/extraction-plan-v2.md
+@@ -0,0 +1,167 @@
++# Extraction plan v2: everything memory and hooking moves out
++
++Supersedes sections 2.2 and 4-6 of `memory-and-hooking-extraction.md` (inventory and hook comparison there still hold).
++Basis: your answers plus a second pass over every `VirtualAlloc/Protect/Query`, `ReadProcessMemory`/`WriteProcessMemory`, `SuspendThread`, raw-pointer and iced-x86 use in SenLoom, Runeforge and Grimoire. No code was changed.
++
++## 0. Decisions
++
++| # | Decision |
++|---|---|
++| 1 | Hook library lives in the existing `hookrys` repo (name and history only); everything prototype-quality — engine, macros and their interface — is discarded. The design comes from the project code described below. |
++| 2 | PE/image parsing moves to SenLoom's `senloom-pe` parser (PE32 + PE32+, exports, imports, works on file or copied memory). |
++| 3 | `memdiver-local` is a separate crate. |
++| 4 | Stealth: no blocker, code shapes and feature gating accepted. Panic/path strings are handled in the build profile, see section 4. |
++| 8 | Injection/manual-map becomes a new `memdiver-inject` crate in the `memdiver-call` repo. |
++| 9 | Runeforge's `MemoryAccess` trait is replaced outright by memdiver's; no compatibility shim. |
++| 10 | Dependencies use published crates.io versions. Library packages prepare releases; the owner publishes. Local path overrides are development-only and never committed. |
++| 5 | `external-memory-whale` is dead; ignore it. |
++| 6 | Hooking library supports Linux as well as Windows (x86, x64). |
++| 7 | Scope: move everything hooking and memory related out of the three projects. |
++
++## 1. What is left in the projects (target ownership)
++
++Rule: a project keeps only game knowledge (which address, what the bytes mean, when to hook, what to do in the detour). Anything that decides how to read, write, scan, parse an image, allocate, protect, relocate or freeze threads moves.
++
++### Moves to memdiver
++
++| Today | Where | Goes to |
++|---|---|---|
++| `senloom-memory` (trait, `ProcessMemory`, `BufferMemory`, `MemoryExt`, `WritableGuard`) | SenLoom | `memdiver-core` trait + `memdiver-local` + `testing` feature |
++| `runeforge-core::memory::MemoryAccess`, `FakeMemory`, `MemdiverMemory` adapter | Runeforge | memdiver trait directly. Runeforge's `GameClient` holds `M: Memory` plus its own `base`/`build` fields instead of a trait that carries them. Touches ~97 references; `validate_range` (32-bit window) stays as a Runeforge check |
++| `grimoire-game/src/memory.rs` (`InProcessMemory`, `DirectMemory`), `guarded_copy.rs` | Grimoire | `memdiver-local` (all three read modes) |
++| `grimoire-game/src/objects/memory.rs` (`RegionCache`, `Region`, `ReadFault`, `SnapshotMemory`, `AccessMemory`, `is_user_pointer`, `range_in_user_space`) | Grimoire | `memdiver-local` / core. The object-list walk and snapshot layout stay (game structure) |
++| `runeforge-core::memory::CycleCheck` (Brent cycle detection for linked-node walks) | Runeforge | memdiver pointer-walk helper. The `TSHashTable` walkers stay (WoW structure) |
++| Raw pointer reads/writes of game addresses: `cs3_title.rs` (15), `movie_skip.rs` (6), `input_hook.rs`, `cs3_input.rs`, `cs4_input.rs`, `capture.rs` | SenLoom | typed `LocalMemory`/local-pointer accessors; no `unsafe` left in the runtime for game memory |
++| `senloom-pattern`, `grimoire-pattern`, `runeforge-core::detect::pe_sections`, `grimoire-core::pe`, `senloom-pe` | all | one `Pattern` (public slice scanning, `find_unique`) and one image parser (the `senloom-pe` one) |
++| Signature resolution mechanics: SenLoom `ResolveSpec` (`Match`, `MatchMinus`, `Rel32`, `AbsolutePointer`, `AddressOperand32`, `RipRelative32`), `SectionFilter`, `resolve_address_spec`, `scan_image`; Grimoire `resolve_unique`, expected-RVA cross-check | SenLoom, Grimoire | memdiver `Signature` + `Resolve` types. The anchor tables (the actual patterns and RVAs, `AnchorKey`, `Anchor`, `CodePatch` data) stay as game data |
++| Injector low-level calls: `VirtualAllocEx`, `VirtualProtectEx`, `VirtualQueryEx`, `Read/WriteProcessMemory`, `VirtualFreeEx` in `grimoire_injector/win.rs`, `execution.rs`, `manual_map.rs`; `grimoire-loader/inject.rs` | Grimoire | memdiver remote allocate/protect/free/query (all missing today) |
++| Manual-map logic (map sections, relocations, imports, TLS, call DllMain) and remote-thread execution | Grimoire | needs memdiver + image parser + remote execution (`memdiver-call`). See decision A |
++| Wine/Proton process classification from `/proc` (`comm`, `exe`, `cmdline`, `maps`) | `runeforge-wow/discovery.rs` | memdiver process discovery (it already lists processes; add "is this a Wine process, which prefix, which Windows image") |
++
++### Moves to hookrys
++
++| Today | Where | Goes to |
++|---|---|---|
++| `senloom-hook` (planner, relocator, `InlineHook`, `CodeAllocation`, thread redirect, `keep_alive`) | SenLoom | hookrys core |
++| `grimoire-hook/engine.rs`, `platform.rs` (Hook state machine, ThreadFreeze, patch_code, `Hook::replace`) | Grimoire | hookrys core |
++| Generic part of `shield.rs`: hide all patches, run a callback, show again, stats ring (`run_with_hooks_hidden`, `WindowStats`, `StatsRing`, `WritePass`) | Grimoire | hookrys `HookSet::hidden(|| ...)` with the no-alloc / no-lock / no-freeze contract. The Warden decision logic (builtin-module identification, vtable offsets, terminal-state policy) stays: it is game policy |
++| Boilerplate around each detour: `OnceLock<Mutex<Option<InlineHook>>>`, trampoline in a static, `install_with` + `keep_alive` (14 sites in SenLoom, the `install_*` functions in `grimoire-hook/lib.rs`) | both | `#[hook_gen]`/`create_hook!`-style macros and a registry. Detour bodies and the list of what to hook stay in the projects |
++| `catch_unwind` around detours (SenLoom review finding C1: 14 detours lack it) | SenLoom | macro option on by default |
++| `iced-x86` dependency | SenLoom, Grimoire | only hookrys |
++
++### Stays (not memory, not hooking)
++
++Game offsets and readers, anchor data tables, object-list/snapshot layouts, rotation/pathfinder/combat logic, Lua bridge (`grimoire-lua`; its raw slices are FFI over Lua's own buffers), DLL proxy export forwarding (`senloom-proxy`, `grimoire-proxy` `exports.rs`/`real.rs`/`crash.rs`), Warden policy, config/logging.
++
++## 2. memdiver after the extraction
++
++```
++memdiver-sys     OS mechanism. NEW: remote and local allocate (near-address), free, protect (Linux too via mprotect/ptrace-free paths),
++                 query (VirtualQuery/VirtualQueryEx, /proc maps)
++memdiver-core    safe API, forbid(unsafe_code). NEW: Memory trait + ext, public Pattern slice scan, Signature/Resolve,
++                 remote allocation handle, pointer-walk helpers
++memdiver-image   NEW: PE32/PE32+ (+ ELF) parser from senloom-pe, plus goblin only if still needed for ELF
++memdiver-local   NEW: unsafe in-process backend: ReadProcessMemory-on-self, direct copy + region cache, i686 guarded copy (VEH),
++                 raw typed pointer accessors, scoped code write
++memdiver         facade
++```
++
++Keep: pinned handles, no silent truncation, OS error codes, integration fixture. The new crates get the same quality gate (`just ci`, Windows target check/clippy) plus i686 and Wine runs as in memdiver-call.
++
++Hot-path requirement from Grimoire: the trait has caller-buffer `read_into`, no per-read `Vec`, and `LocalMemory` stays usable generically (monomorphised) so object-manager reads are not slower than today.
++
++## 3. hookrys after the extraction
++
++Only the repo and name are reused. The prototype engine, macros, macro interface and Linux cave-finder work are deliberately discarded; keep `hookrys-macros` only if a macro design written from the projects' detour patterns needs it. Section 3.1 is therefore a record of why the prototype interface was not kept, not a design constraint. The planner comes from SenLoom, the lifecycle state machine from Grimoire, and any macro layer is written fresh to match the detour patterns of both projects.
++
++### 3.1 Are the hookrys macros compatible with how the projects hook?
++
++Short answer: the macro surface fits, the current expansion does not. Checked by reading `hookrys-macros/src/lib.rs`, SenLoom's 14 detours (`input_hook.rs`, `movie_skip.rs`, `render.rs`, `cs3_*`, `cs4_input.rs`, `reverie_input.rs`, `battle_fsm.rs`) and Grimoire's detours in `grimoire-hook/src/lib.rs`, and by running two probes in a scratch copy of hookrys (`~/.hermes/cache/scratch/hookrys-check`).
++
++How the projects hook today: `unsafe extern "<abi>" fn detour(args) -> ret` (`thiscall`, `system`, `win64`, `C`), the original's address in a `static AtomicUsize` that is published by `install_with(|trampoline| ...)` before other threads resume, a `trampoline == 0` guard, the original called through a `transmute` to a typed fn pointer, the body wrapped in `catch_unwind` (`detour_body!`), and the hook leaked with `keep_alive`.
++
++What fits: a typed detour that receives the gateway as first parameter (`#[hook_gen] fn detour(gateway: extern "..." fn(..), args..)`), the ABI copied from the declared fn type, an arbitrary target-address expression (needed for vtable entries resolved at runtime, as in `render.rs`), optional state, and one generated `create_<name>_hook(target)` per detour. This removes about 25 lines of identical boilerplate per detour.
++
++What does not fit the current expansion (both defects reproduced):
++1. **Lock held across the whole detour.** The generated wrapper keeps the `Mutex` guard alive while it calls the user function and the gateway. A detour that re-enters the hooked function hangs (probe `reentrant_detour` timed out, exit 124), and two threads calling a hooked function are serialised (probe: a 300 ms detour took 300 ms for one thread and 600 ms for the second). Game code does recurse and render/UI hooks run on several threads, and the input and Idle hooks are on hot paths.
++2. **Uninitialised window.** The holder is filled after the hook is installed, and an unfilled or poisoned holder calls `panic!`, which aborts the game across an `extern` boundary. The projects solved this with `install_with` publication.
++3. **Tied to the old engine.** The expansion names `TrampolineHook::new_default`, `HookStrategy` and `TrampolineHookOptions`; the engine is being replaced (and at HEAD it does not compile on Linux; the uncommitted working copy does not either, its cave-finder port still references Win32 types; its engine also panics with an index-out-of-bounds in `hook.rs:244` for a prologue containing a `call`).
++4. **Safe-looking but unsound.** `create_hook!` transmutes the gateway to a user-declared type inside a safe macro; a wrong signature is undefined behaviour. Variadic targets are dropped silently (Grimoire's variadic `FrameScript_SignalEvent` is outside macros anyway).
++5. No `catch_unwind` (SenLoom's `detour_body!`), and no `unsafe extern` types.
++
++Decision (superseded by decision 1 in section 0): none of the prototype is kept. Section 3.1 stays as the evidence for that decision: it shows the interface was unsafe for the real detour patterns. Any macro layer is designed fresh from the two project patterns (typed detour + gateway, published trampoline, catch_unwind, lock-free) rather than from `hookrys-macros`.
++- per-hook `static` slot with atomics (lock-free, re-entrant, concurrent), trampoline published through `install_with`, state behind `&'static` or `Arc` loaded atomically;
++- accepts `unsafe extern "thiscall"/"system"/"win64"/"C"` fn types; the generated install function is `unsafe` (caller vouches for the signature);
++- explicit `fallback` for the empty-slot case (default value) instead of `panic!`;
++- optional `catch_unwind` (default on). Note: Grimoire builds with `panic = "abort"`, so there the guard is inert and the rule stays "a detour must not panic";
++- regression tests: the two probes above (re-entrancy, concurrency), plus thiscall/win64 shape tests on Windows/Wine.
++
++What stays outside the macros and uses the plain API: runtime-resolved or per-instance vtable hooks installed from inside other detours (`render.rs`), in-place code patches (`Hook::replace`), grouped hide/show for the Warden window, and the fan-out of the two post-call lifecycle detours. The macros are a convenience layer over the same `Hook` type, not the only way in.
++
++Proposed layout (inside the existing `hookrys` workspace):
++
++```
++hookrys-plan     pure: decode, relocate, build trampoline + patch (SenLoom planner), host-testable on any OS
++hookrys          Hook / HookSet state machine (prepare, activate, restore, hide, show, replace-patch), reservation,
++                 thread policy (Redirect | AbortIfBusy | None), publish-before-resume, keep_alive
++                 backends: windows (x86, x64), unix (x86_64): near alloc via memdiver, icache flush, thread freeze
++hookrys-macros   hook_gen / create_hook / state / catch_unwind option
++```
++
++Depends on `memdiver` (read prologue, protection-aware code write, near allocation). Never the reverse.
++
++Behavioural contract (carried over from section 3 of v1): fail closed, reject rather than guess, hide/show with no alloc/lock/freeze, panics never unwind into the game, leaked hooks keep their trampoline page.
++
++Linux scope: x86_64 native processes, usable in host tests and for hooking native Linux programs. Thread redirect on Linux needs a different mechanism than Windows (signals or ptrace-free stop-the-world is not available in-process); v1 can offer `Redirect` on Windows and `AbortIfBusy`/`None` on Linux, with the limitation documented.
++
++If you later prefer a clean slate instead of hookrys, free names on crates.io today: `hookwright`, `detourist`, `gancho`, `hookworm`, `hookforge`, `hookloom`, `detourkit`, `jumpgate`, `hookshot`, `hookpoint`. Taken: `tethys`, `prologue`, `grapnel`, `hookline`.
++
++## 4. Stealth, explained
++
++You are right: everything is compiled in and statically linked into `grimoire_proxy.dll`. "Shared library" in my first note was misleading; there is no extra DLL. The real question is only what ends up inside that one binary and whether moving code between crates changes it.
++
++What I found in `docs/plans/M7-WARDEN.md` and `grimoire-core/build.rs`:
++- The detection surface Grimoire already tracks is: loaded modules, the proxy DLL on disk, inline-hook bytes in the client, the added Lua state, and memory signatures. The stealth build randomises the addon/Lua chunk token per build and installs the scan shield.
++- The binary already contains `runeforge-core`, `iced-x86`, `windows-sys`, `std`, and Grimoire's own crates. The same logic in `memdiver-local` and `hookrys` instead of `grimoire-hook`/`grimoire-game` does not add a new kind of exposure.
++
++Remaining, much smaller points:
++1. Strings and paths: panic locations and error text embed crate names and file paths (`memdiver-0.4.x/src/...`). Grimoire's own paths are already in the binary, so this is not new. Which build settings remove them (checked against the installed toolchain, rustc/cargo 1.100.0, and the current `release` DLLs in `grimoire/target`):
++   - `strip = "symbols"` (stable profile setting) removes the symbol table and, on the gnu target, the DWARF debug info that `debug = "line-tables-only"` puts in the DLL. It does not touch panic-location strings, which sit in `.rodata`. Grimoire keeps `strip = "none"` in `release` and strips in `verify-stealth` after the symbolized DllMain check; a `release-stealth` profile with `strip` set would break that check, so keep the current flow.
++   - `panic = "abort"` (already set) drops unwinding but keeps the location strings.
++   - The profile option `trim-paths` is still nightly-only in cargo 1.100 (`cargo -Z help` lists it under `-Z trim-paths`), so it is not usable on the pinned stable toolchain.
++   - Stable alternative: `--remap-path-prefix` through rustflags (`.cargo/config.toml` or the stealth `just` recipes). It rewrites the prefixes, e.g. `/home/user/.cargo/registry/src/...`, `/home/user/.rustup/toolchains/...` and `/rustc/<hash>/` to neutral values. Today the unstripped release DLL contains about 2,350 `.rs` path strings, including your home directory path.
++   - Removing the location strings entirely needs nightly `-Zlocation-detail=none`; not available on the pinned 1.100.0. What remains after remapping are short relative names such as `lib.rs`.
++   So the decision is: stealth recipes add remap flags for `$HOME`, cargo registry, rustup toolchain and workspace root, plus the existing post-build strip. `verify-stealth` gains a check that no `/home/` or registry path survives.
++2. Public code has known byte shapes. That only matters if a server-supplied check scans for them. Nothing in the plan suggests that; unverified.
++3. Real engineering requirement: features the stealth build must not contain (dev hooks, verbose error formatting, logging) have to stay feature-gated in the new crates, and the shield's "no alloc, no lock, no freeze while hidden" contract has to be part of hookrys' tested API.
++
++Conclusion: not a blocker. After migrating Grimoire, run its existing `verify-stealth` and the live Warden qualification again.
++
++## 5. Order of work
++
++Each step is independently shippable and gets the per-commit blocking review you require.
++
++1. memdiver: public `Pattern` slice scanning + `find_unique`; port SenLoom/Grimoire pattern tests.
++2. memdiver: `memdiver-image` from `senloom-pe` (+ tests), replacing goblin for PE.
++3. memdiver: `Signature`/`Resolve` from SenLoom `ResolveSpec` and Grimoire `resolve_unique`.
++4. memdiver: `Memory` trait, `BufferMemory`, ext helpers; `Process` implements it.
++5. memdiver: `memdiver-local` (three read modes, region cache, raw typed accessors, scoped code write) with i686/x64 Wine tests.
++6. memdiver: allocate/free/protect/query for local and remote; Wine-aware process discovery.
++7. hookrys: commit or drop the 2 uncommitted files; add `hookrys-plan` (SenLoom planner + tests), state machine (Grimoire tests with a test writer), Windows then unix backends, macros.
++8. Migrate SenLoom (cleanest boundary, 13 files use `senloom_memory`, 14 hook sites). Delete `senloom-memory`, `senloom-pe`, `senloom-pattern`, `senloom-hook`.
++9. Migrate Runeforge (`GameClient` over the memdiver trait; delete the trait, `FakeMemory` core, `MemdiverMemory`, `pe_sections`, discovery helpers).
++10. Migrate Grimoire last (strictest invariants, plus the injector). Delete `grimoire-pattern`, `grimoire-core::pe`, `grimoire-hook` engine/platform, `grimoire-game` memory/guarded_copy.
++11. Per project: delete old code only after the live validation that project already uses (SenLoom live game runs, Grimoire live client and the stealth Warden runs).
++
++Constraints for the migration:
++- SenLoom (22 files) and Grimoire (23 files) have uncommitted changes; start only from a committed state.
++- Grimoire depends on Runeforge by path with a pinned rev, so memdiver changes reach Grimoire through Runeforge. Local `[patch.crates-io]`/path overrides are development-only and never committed; publish memdiver 0.4 (then memdiver-call 0.4 and memdiver-inject) before the final switch, and pin the published versions in consumer manifests.
++- `memdiver-call` pins `memdiver = "0.3"`: either keep additions backwards compatible or release both together.
++- `forbid(unsafe_code)` in Runeforge stays satisfiable: all unsafe ends up in `memdiver-sys`, `memdiver-local` and the hookrys backends.
++
++## 6. Resolved
++
++- Injection / manual map: new `memdiver-inject` crate in the `memdiver-call` repo (memory writing plus remote execution; memdiver cannot depend on `memdiver-call`, which depends on published memdiver). It uses memdiver's remote allocate/protect/write, the image parser, and `memdiver-call` for remote execution, and replaces `grimoire_injector/{win,execution,manual_map}.rs` and `grimoire-loader/inject.rs`.
++- Runeforge's `MemoryAccess` trait is deleted and replaced by memdiver's; `GameClient` takes `M: Memory`. No shim.
++
++Nothing is open. The handoff package is written at `/home/user/extraction-handoff/` (six numbered work packages, shared review tooling, contract copies).
+diff --git a/docs/extraction/memory-and-hooking-extraction.md b/docs/extraction/memory-and-hooking-extraction.md
+new file mode 100644
+index 0000000..e68072a
+--- /dev/null
++++ b/docs/extraction/memory-and-hooking-extraction.md
+@@ -0,0 +1,161 @@
++# Extracting memory and hooking code: investigation
++
++Scope: `cold-steel-modding-framework` (SenLoom), `wow-multihack` (Runeforge), `grimoire`, `memdiver`.
++Targets: (1) everything memory read/write related goes to **memdiver**; (2) everything hooking related goes to a **new hooking library**.
++Status: investigation only. No code was changed. Observations are from reading the repos on 2026-11-28.
++**Superseded in part:** decisions, scope, naming and migration order are now in `extraction-plan-v2.md` (sections 2.2 and 4-6 below are replaced by it; the inventory and comparison tables remain valid).
++
++Repo locations (note the odd directory name):
++
++| Project | Path | State |
++|---|---|---|
++| memdiver | `~/repos/memdiver` (origin `mztikk/memdiver`, 0.3.0 on crates.io) | clean |
++| memdiver-call | `~/repos/memdiver-call` (depends on published `memdiver 0.3`) | clean |
++| SenLoom | `~/repos/cold-steel-modding-framework` | 22 uncommitted files |
++| Runeforge | `~/repos/wow-multihack` | clean |
++| Grimoire | `~/repos/grimoire` | 23 uncommitted files |
++| hookrys (old hook prototype) | `~/repos/hookrys` | 2 uncommitted files |
++| external-memory-whale | `~/repos/external-memory-whale` | parallel attempt at the same memdiver spec (single "Initial commit"); not examined beyond its crate list |
++
++## 1. What exists today
++
++### Memory
++
++| Capability | memdiver | SenLoom | Runeforge | Grimoire |
++|---|---|---|---|---|
++| Out-of-process read/write, pinned handle, regions, modules, pattern scan, exports | `memdiver-core` (4.8k LOC) + `memdiver-sys` (3.9k) | none | uses memdiver via `runeforge-wow/src/memory.rs` (`MemdiverMemory`) | via runeforge |
++| Memory trait | none (concrete `Process`) | `senloom-memory::MemoryAccess` (read/write/query/regions) + `MemoryExt` typed helpers + `BufferMemory` fake | `runeforge-core::memory::MemoryAccess` (adds `pid`, `label`, `module_base`, `write_code`, `start_time`, `detected_build`) + `FakeMemory` in `testing.rs` | implements runeforge's trait twice |
++| In-process memory | `Process::open(own pid)` works but is not a designed mode | `ProcessMemory` (ReadProcessMemory on self) + `WritableGuard` (scoped protection change), 1.0k LOC | n/a | `InProcessMemory` (RPM on self, read-only), `DirectMemory` (direct copy, VirtualQuery page cache, `RegionCache`), `guarded_copy.rs` (i686 `rep movsb` + vectored exception handler, 309 LOC); `memory.rs` is 714 LOC |
++| Raw volatile pokes | n/a | `movie_skip.rs`, `input_hook.rs` call `write_volatile` directly on game addresses | n/a | `grimoire-lua`, `pathfinder.rs`, `proxy` also touch raw pointers |
++| Scoped code write with protection restore | `Process::write_code` | `WritableGuard` | delegates to memdiver | `platform::patch_code` (fail-closed, single-region rule) |
++
++### Patterns and image parsing (not strictly memory, but the same duplication, and the scanners need it)
++
++| | memdiver | SenLoom | Runeforge | Grimoire |
++|---|---|---|---|---|
++| Pattern | `Pattern` (nibble masks, anchor byte). Slice matching is `pub(crate)`, so it cannot scan a file or buffer | `senloom-pattern` (651 LOC): nibble masks, memchr, `find_all`, `find_unique` | none | `grimoire-pattern` (449 LOC): byte + `??` only, bound to its own `PeImage`, `resolve_unique` fail-on-0-or-many policy |
++| PE parsing | goblin (exports only) | `senloom-pe` (1.1k LOC): PE32/PE32+, bounds-checked, exports/imports, works on file or copied memory | `detect::pe_sections` (header-only) | `grimoire-core/src/pe.rs` (439 LOC, PE32 only, file offsets) |
++
++### Hooking
++
++| | SenLoom `senloom-hook` (2.1k) | Grimoire `grimoire-hook` (5.1k, of which ~1.0k is the Warden shield) | hookrys (1.2k + 0.75k macros) |
++|---|---|---|---|
++| Architectures | x86 + x64, iced-x86 decode/encode | **i686 only** (`compile_error!` otherwise), iced decode only | x86 + x64, iced `code_asm` |
++| Relocation | Full: RIP-relative re-encoded, rel jmp/call/jcc re-encoded or via absolute slots, short jcc widened; rejects `ret`, loops, far branches, XBEGIN | None. Rejects ip-relative operands and control flow in the stolen bytes, max 32 stolen bytes | Naive (copies instructions) |
++| Trampoline memory | `VirtualAlloc` within ±2 GiB, relay jump for far detours | plain `alloc_exec`, detour must be reachable by `E9 rel32` | allocating / cave-finder strategies, Windows + Linux (`rustix`) |
++| Thread safety | Suspend all other threads, **redirect** IPs inside the stolen prologue into the trampoline, resume | Suspend, **abort** if any IP is inside the patched range (`ThreadBusy`) | none |
++| Lifecycle | `install`, `install_with(publish)` (publishes trampoline before threads resume), `uninstall`, `keep_alive` leak, per-target reservation | two-phase `prepare` then `activate`, `restore`, **hide/show** (put stock bytes back and reapply, no alloc/lock, for the Warden scan window), `degraded`, `flush_failed`, in-place `Hook::replace` code patches | RAII drop restores |
++| Ergonomics | raw addresses | raw addresses | `#[hook_gen]`, `create_hook!`, state-carrying hooks, strategy traits (`HookStrategy`, `TrampolineStrategy`) |
++| Quality | production, unit-tested planner on any host | production, host-testable via `TestWriter` | prototype: `println!` debug output in the library, `unwrap`s, `unsafe impl Send/Sync`, no rollback, no relocation guarantees |
++
++Grimoire's design doc considered `retour` and chose a hand-written engine; nothing uses an external hooking crate today.
++
++Callers: SenLoom has 14 detours, all `InlineHook::install_with` + `keep_alive` (input, menu, title, movie skip, render/D3D present, battle FSM). Grimoire hooks are anchor-resolved 3.3.5a client functions plus two in-place code patches.
++
++### Overlap summary
++
++- 3 hook engines, 3 pattern scanners (+ memdiver's), 4 PE parsers, 3 memory abstractions, 3 "write code with restored protection" implementations, 4 independent "read process memory of self via RPM" implementations.
++- Address types differ: `GuestAddress(u64)` (SenLoom), `u64` (Runeforge), `usize` (Grimoire hook), `Address(u64)` (memdiver).
++- Lint stances differ: memdiver-core and all Runeforge crates `forbid(unsafe_code)`; SenLoom/Grimoire allow unsafe with `undocumented_unsafe_blocks` denied. MSRVs 1.85 / 1.90 / 1.95 / 1.100.
++
++## 2. Recommended target architecture
++
++```
++memdiver workspace (existing repo)
++  memdiver-sys        OS mechanism (existing) + NEW: allocate/free executable memory (near-address)
++  memdiver-core       safe API (existing, forbid unsafe) + NEW public pattern/image/memory-trait modules
++  memdiver-local      NEW: unsafe in-process backend (guarded copy, direct reader, region cache)
++  memdiver-image      NEW (or module of core): PE/ELF header parsing over &[u8]
++  memdiver            facade, re-exports
++  memdiver-call       stays in its own repo, unchanged
++
++hook library (NEW repo, name TBD, section 4)
++  <hook>-plan         pure planner/relocator/trampoline builder, no OS, any-host tests (from senloom planner)
++  <hook>              Hook state machine + Windows/unix backends (alloc via memdiver, thread freeze, icache flush)
++  <hook>-macros       typed detour generation (from hookrys)
++```
++
++Dependency direction: hook library -> memdiver. Never the reverse. SenLoom, Runeforge, Grimoire -> both.
++
++### 2.1 memdiver additions (everything memory)
++
++1. **A public memory trait** in `memdiver-core`: `Memory` with `read`, `write`, `write_code`, `query(addr) -> Option<Region>`, `regions`, plus an extension trait for typed/pointer/C-string helpers (SenLoom's `MemoryExt`, memdiver's existing `read_value`/`read_c_string`/`resolve_pointer_chain` become provided methods). Implementors: `Process` (external), `LocalMemory` (in-process), `BufferMemory` (behind a `testing` feature; replaces SenLoom's `BufferMemory` and Runeforge's `FakeMemory` core).
++   Runeforge's `MemoryAccess` stays, but as a thin domain adapter (it carries `module_base`, `detected_build`, the 32-bit `validate_range`, `MAX_TRANSFER`); it is not game-agnostic and should not move. Its `MemdiverMemory` and Grimoire's two backends become small wrappers over the shared trait.
++2. **Public slice scanning on `Pattern`**: `matches_at`, `find_first`, `find_all`, `find_unique` over `&[u8]`. Today they are private, which is why SenLoom and Grimoire each wrote their own scanner. Take memchr anchoring from memdiver, `find_unique` policy and error type from SenLoom/Grimoire. Add `Pattern::exact`. Needed so offline tools (file on disk) and in-process scans share one implementation.
++3. **Image parsing** (`memdiver-image` or `core::image`): one bounds-checked PE32/PE32+ (and ELF, already via goblin) header parser over `&[u8]` that works for a file mapping and a copied memory region, with sections, RVA<->offset, exports, imports, data directories. Replaces `senloom-pe`, `grimoire-core::pe`, `runeforge-core::detect::pe_sections`. Open choice: keep goblin or adopt SenLoom's hand-rolled parser (see section 5).
++4. **`memdiver-local`** (unsafe allowed, kept out of the forbid-unsafe core): `LocalMemory` with a mode choice
++   - `ReadProcessMemory` on the current-process pseudo-handle (Grimoire `InProcessMemory`, SenLoom `ProcessMemory`),
++   - direct copy with a `VirtualQuery` region cache and lasting image bounds (Grimoire `DirectMemory`),
++   - i686 guarded copy with vectored exception handler (`guarded_copy.rs`; unique and valuable, motivated by Wine syscall cost per the comments in that file).
++   Plus raw typed `read_volatile`/`write_volatile` helpers so `movie_skip.rs`/`input_hook.rs` stop open-coding pointer pokes.
++5. **Allocation**: `alloc_executable_near(target, size)` and `free` in `memdiver-sys`, with a safe owning handle in `core`. The hook library needs it, and remote allocation (`VirtualAllocEx`/`mmap` via ptrace) is a natural pairing with `memdiver-call`.
++6. **Unify protection/region types**: SenLoom's `Protection` enum and `RegionInfo` are subsumed by memdiver's `Protection` bitflags and `Region`.
++7. Keep memdiver's invariants (no silent truncation, pinned handles, error with OS code). Add real integration tests for `LocalMemory` (fixture is already in `memdiver-integration-tests`; run on Linux native, and under Wine for i686/x86_64 Windows like memdiver-call does).
++
++### 2.2 What stays in the consumers
++
++- Runeforge: offsets, engine, unit/spell/player readers, `MemoryAccess` adapter, `validate_range`.
++- Grimoire: anchors (game-specific signature table), `grimoire-game` readers, build guard, Warden shield policy (`shield.rs`), injector/manual map, Lua bridge.
++- SenLoom: game profiles, `Image::from_process`, runtime, proxy DLL, injector.
++- DLL proxy/injector/manual-map (`senloom-proxy`, `grimoire-proxy`) are neither memory nor hooking. Out of scope; a later `loader` crate could unify them.
++
++## 3. Hooking library design
++
++Take the best of each rather than picking one:
++
++| Piece | Source | Reason |
++|---|---|---|
++| Planner / relocator / trampoline builder | SenLoom `planner.rs` (1.0k LOC, host-tested) | Only complete relocator; x86 + x64 |
++| Lifecycle state machine: `prepare` (no write), `activate`, `restore`, `hide`/`show`, `degraded`, `flush_failed`, in-place `replace` patches | Grimoire `engine.rs` | Needed by the Warden shield; also makes rollback explicit |
++| Thread handling as a pluggable policy: `Redirect` (SenLoom) or `Abort if busy` (Grimoire) or `None` (caller guarantees main thread) | both | Grimoire's shield forbids freezing inside the window; SenLoom needs redirect |
++| `install_with(publish)` semantics (trampoline published before threads resume) | SenLoom | Real race it already fixed |
++| Per-target reservation (no double hook) | SenLoom | |
++| Near allocation with relay jump for far detours | SenLoom + memdiver alloc | |
++| Linux/unix trampoline memory | hookrys | Host-testable real hooks on the dev machine |
++| Typed detour macros (`#[hook_gen]`, gateway + state) | hookrys-macros | Best ergonomics of the three; rewrite to drop `println!`, `unwrap`, add `catch_unwind` option (SenLoom review C1: 14 detours lack panic containment) |
++| `CodeWriter` trait + `TestWriter` | Grimoire | Lets the state machine be unit-tested on any host |
++
++Behavioural contract to preserve (these are regressions if lost):
++- Fail closed: any error leaves target bytes unchanged. Verified-original-bytes check for patches.
++- Reject rather than guess unrelocatable prologues.
++- `hide`/`show` must not allocate, lock, or freeze threads (Grimoire shield invariants).
++- Panic never unwinds into the game.
++- Hooks can be leaked for process lifetime (`keep_alive`) and uninstall retains the trampoline page.
++
++Platform matrix to commit to: Windows x86 and x64 (including under Wine/Proton, which is how every game here runs); Linux x86_64 for host testing. Everything else out of scope.
++
++## 4. Name
++
++`hookrys` already exists as the user's old prototype (unpublished; crates.io shows 404 for it). Options: reuse the name and repo as the shell for the new design (history shows 26 commits, last Dec 2025; I would keep the macros and discard the engine), or start fresh. Availability checked on crates.io (free): `hookwright`, `detourist`, `gancho`, `hookworm`, `hookdiver`, `detourer`, `rehook`. Taken: `grapnel`, `hookline`.
++
++## 5. Migration order and risks
++
++Order (each step independently shippable, per-commit blocking review as for the other projects):
++
++1. memdiver: public `Pattern` slice scanning + `find_unique`; port SenLoom/Grimoire pattern test vectors. Release 0.4.
++2. memdiver: image parser (decide goblin vs hand-rolled first); port `senloom-pe` tests.
++3. memdiver: `Memory` trait, `BufferMemory`, typed ext; `Process` implements it.
++4. memdiver: `memdiver-local` with all three Grimoire/SenLoom modes + Wine-run integration tests.
++5. memdiver: executable allocation API.
++6. Hook library: planner first (copy SenLoom planner with tests), then state machine, then Windows backend over memdiver, then macros.
++7. Migrate consumers one at a time behind their existing interfaces so diffs stay mechanical: SenLoom first (it already has the cleanest `MemoryAccess` boundary: 13 files use `senloom_memory`), then Runeforge's `runeforge-wow` adapter, then Grimoire (97 `MemoryAccess` references, the 1.0k-line shield, the strictest invariants). Delete `senloom-memory`, `senloom-pe`, `senloom-pattern`, `senloom-hook`, `grimoire-pattern`, `grimoire-hook` engine/platform, `grimoire-core::pe` only after live validation of each game/client.
++
++Risks and unknowns:
++
++- **Uncommitted work** in SenLoom (22 files) and Grimoire (23 files). Migration must start from committed state; the Grimoire handoff rule is main-only commits with review per commit.
++- **Grimoire stealth builds.** `grimoire-core/build.rs` generates a compile-time identity for the stealth distributions. A shared published library adds fixed symbol names, panic/error strings, and an identifiable code pattern (`guarded_copy` asm, hook trampoline shape) to those builds. I did not verify how much this matters for the Warden threat model; it needs an explicit decision (feature flag that strips strings and avoids public crate fingerprints, or keep stealth-only code inside Grimoire) before step 7 for Grimoire.
++- **Performance.** Grimoire documents that a syscall per read is too slow under Wine for the object manager, which is why `DirectMemory` and the guarded copy exist. The trait must stay zero-cost for hot loops (generic or `read_into` with caller buffers, no `Vec` per read), otherwise Grimoire cannot adopt it.
++- **i686 correctness.** Grimoire's code is `compile_error!` on non-x86; both new libraries must keep i686-pc-windows-msvc/gnu in CI (memdiver-call already runs i686 tests under Wine).
++- **`forbid(unsafe_code)`.** Runeforge forbids unsafe everywhere; all unsafe must stay behind memdiver-sys/local and the hook backend, which is the intended split.
++- **memdiver-call** pins `memdiver = "0.3"`; the new minor must not break it (public additions only, or bump both in lockstep).
++- Grimoire consumes Runeforge by path with a pinned rev; the dependency graph is Grimoire -> Runeforge -> memdiver, so memdiver releases must propagate through Runeforge first. Use `[patch.crates-io]` to path/git during development.
++- Version/MSRV skew (1.85 to 1.100): pick the lowest the libraries can support; consumers are higher so this is not a blocker.
++
++## 6. Decisions needed from you
++
++1. Hook library name, and whether it reuses the `hookrys` repo or starts fresh.
++2. PE parsing: keep goblin in memdiver, or move to the hand-rolled bounds-checked parser from `senloom-pe`.
++3. `memdiver-local` as a separate crate (recommended, keeps core `forbid(unsafe_code)`), or inside `memdiver-sys`.
++4. Grimoire stealth: shared libraries allowed in stealth builds, or keep that code vendored/feature-gated.
++5. `external-memory-whale`: archive it (recommended) or mine it for anything first.
++6. Linux-native hooking in scope for v1 (needed for host tests only) or Windows-only first.
+diff --git a/reports/setup-tooling/verification.txt b/reports/setup-tooling/verification.txt
+new file mode 100644
+index 0000000..c50690f
+--- /dev/null
++++ b/reports/setup-tooling/verification.txt
+@@ -0,0 +1,737 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
++cargo test --workspace --all-targets --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
++     Running unittests src/lib.rs (target/debug/build/memdiver/ccfff025880593ee/out/memdiver-ccfff025880593ee)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/debug/build/memdiver/49f381e52732b435/out/inspect-49f381e52732b435)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/debug/build/memdiver/578028fae70dcbff/out/read_self-578028fae70dcbff)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-core/138a7eac232c1341/out/memdiver_core-138a7eac232c1341)
++
++running 63 tests
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++
++test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/debug/build/memdiver-integration-tests/be9380a73fa768c9/out/memdiver_fixture-be9380a73fa768c9)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/debug/build/memdiver-integration-tests/f4ac00e5a71af417/out/lifecycle-f4ac00e5a71af417)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/navigation.rs (target/debug/build/memdiver-integration-tests/a6cdd163ceeac87f/out/navigation-a6cdd163ceeac87f)
++
++running 8 tests
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_c_strings ... ok
++test pointer_chain_overflow_is_reported ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test c_string_prefix_at_a_mapping_boundary ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/debug/build/memdiver-integration-tests/02bc90660e7ee228/out/process_selection-02bc90660e7ee228)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/debug/build/memdiver-integration-tests/d1264fbd575e4549/out/queries-d1264fbd575e4549)
++
++running 6 tests
++test changing_protection_is_unsupported_on_linux ... ok
++test empty_protection_ranges_are_rejected ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test modules_include_the_fixture_executable ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/debug/build/memdiver-integration-tests/33f5973b0bde0bbd/out/read_write-33f5973b0bde0bbd)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test reads_entire_buffer_two_ways ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test typed_values_round_trip_through_the_target ... ok
++test read_only_batch_writes_are_rejected ... ok
++test works_concurrently_from_multiple_threads ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/debug/build/memdiver-integration-tests/68138ae10641165c/out/scanning-68138ae10641165c)
++
++running 9 tests
++test zero_sized_value_scan_is_rejected ... ok
++test module_at_reports_module_bounds ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test alignment_and_result_limit_are_applied ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running tests/system.rs (target/debug/build/memdiver-integration-tests/1a30d9164449046e/out/system-1a30d9164449046e)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/debug/build/memdiver-integration-tests/947a2bb851323e3a/out/write_code-947a2bb851323e3a)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-sys/eeea3a9973cbaa6c/out/memdiver_sys-eeea3a9973cbaa6c)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.15s; merged doctests compilation took 0.14s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 47) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 620) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++all doctests ran in 0.12s; merged doctests compilation took 0.10s
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
++   Generated /home/user/repos/memdiver/target/doc/memdiver/index.html and 3 other files
++cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
++cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
++cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
++cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
++WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/3ee2b10808d3a21d/out/memdiver-3ee2b10808d3a21d.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/476b8cdbd23de221/out/inspect-476b8cdbd23de221.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/22da2c659b03cffe/out/read_self-22da2c659b03cffe.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-core/b835b70220031ada/out/memdiver_core-b835b70220031ada.exe)
++
++running 64 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test module::tests::containment_is_half_open ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++
++test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/4ae419e0d1aded1a/out/memdiver_fixture-4ae419e0d1aded1a.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/b78d1a0a622dc792/out/lifecycle-b78d1a0a622dc792.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test opening_an_exited_process_is_rejected ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/navigation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/a15395867a63d6a4/out/navigation-a15395867a63d6a4.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running tests/process_selection.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/d970ee1ff1d79ddf/out/process_selection-d970ee1ff1d79ddf.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running tests/queries.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/52792eac55cd823c/out/queries-52792eac55cd823c.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test snapshot_maps_match_the_vectors ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/read_write.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/87356fae72287d5b/out/read_write-87356fae72287d5b.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reads_entire_buffer_two_ways ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test works_concurrently_from_multiple_threads ... ok
++test typed_values_round_trip_through_the_target ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running tests/scanning.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/c09b6148aab4abf6/out/scanning-c09b6148aab4abf6.exe)
++
++running 9 tests
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
++
++     Running tests/system.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/cfe565697ac8b243/out/system-cfe565697ac8b243.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
++
++     Running tests/write_code.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/129b763b122ae827/out/write_code-129b763b122ae827.exe)
++
++running 8 tests
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_code_to_the_fixture_heap ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-sys/d694f6ae2f506c8a/out/memdiver_sys-d694f6ae2f506c8a.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver/8a0b450326462c61/out/memdiver-8a0b450326462c61.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/i686-pc-windows-gnu/debug/build/memdiver/37cc404b13347282/out/inspect-37cc404b13347282.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/i686-pc-windows-gnu/debug/build/memdiver/c98fab1df552b57d/out/read_self-c98fab1df552b57d.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-core/d5e8274b0c2f658d/out/memdiver_core-d5e8274b0c2f658d.exe)
++
++running 64 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test module::tests::containment_is_half_open ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++
++test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/6c26b2bc033664b9/out/memdiver_fixture-6c26b2bc033664b9.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/b6ef8f42fb02178b/out/lifecycle-b6ef8f42fb02178b.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test opening_an_exited_process_is_rejected ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/navigation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/1065a1dfb5dcd36a/out/navigation-1065a1dfb5dcd36a.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_utf16_strings ... ok
++test reads_bounded_c_strings ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/process_selection.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/6b828848afe6f418/out/process_selection-6b828848afe6f418.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/c86a45ecd5471b31/out/queries-c86a45ecd5471b31.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test snapshot_maps_match_the_vectors ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++     Running tests/read_write.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/9fe69bcb6ba61a1f/out/read_write-9fe69bcb6ba61a1f.exe)
++
++running 13 tests
++test reads_entire_buffer_two_ways ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test batch_errors_identify_the_failing_entry ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test writes_are_visible_to_the_target_process ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test works_concurrently_from_multiple_threads ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test read_only_batch_writes_are_rejected ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/scanning.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/8c865aa7470fbf50/out/scanning-8c865aa7470fbf50.exe)
++
++running 9 tests
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test find_pattern_enumerates_all_modules ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
++
++     Running tests/system.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/5b3eabeecfc0ecea/out/system-5b3eabeecfc0ecea.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
++
++     Running tests/write_code.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/c844d123f3ab94e4/out/write_code-c844d123f3ab94e4.exe)
++
++running 8 tests
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test writes_code_to_the_fixture_heap ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-sys/d524147099819150/out/memdiver_sys-d524147099819150.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
+### END DIFF

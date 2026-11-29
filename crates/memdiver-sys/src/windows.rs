@@ -266,9 +266,66 @@ impl ProcessHandle {
             // pinned handle before classifying so a scan racing process exit
             // sees ProcessExited and aborts instead of skipping the chunk.
             self.ensure_alive()?;
+            // Wine can report ERROR_PARTIAL_COPY without setting the byte
+            // count. A region query can still prove the readable prefix when
+            // the request crosses the end of that region.
+            let transferred = if code == ERROR_PARTIAL_COPY && transferred == 0 {
+                match self.readable_region_prefix(address, buffer.len()) {
+                    Some(prefix) if prefix > 0 => {
+                        let mut recovered = 0;
+                        // SAFETY: the pinned handle and address are unchanged,
+                        // and the prefix was bounded by the original buffer.
+                        // The shorter request must succeed completely before
+                        // its count can be exposed as a copied prefix.
+                        let recovered_ok = unsafe {
+                            ReadProcessMemory(
+                                self.handle.as_handle(),
+                                address as *const c_void,
+                                buffer.as_mut_ptr().cast(),
+                                prefix,
+                                &mut recovered,
+                            )
+                        };
+                        if recovered_ok != 0 && recovered == prefix {
+                            recovered
+                        } else {
+                            transferred
+                        }
+                    }
+                    _ => transferred,
+                }
+            } else {
+                transferred
+            };
             return Err(partial_transfer_error(code, transferred, buffer.len()));
         }
         Ok(transferred)
+    }
+
+    fn readable_region_prefix(&self, address: usize, requested: usize) -> Option<usize> {
+        // SAFETY: all-zero is a valid initial MEMORY_BASIC_INFORMATION value.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+        // SAFETY: the pinned handle is valid and `info` is writable for its
+        // declared size. Failure retains the original transfer error.
+        let written = unsafe {
+            VirtualQueryEx(
+                self.handle.as_handle(),
+                address as *const c_void,
+                &mut info,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if written == 0 || info.State != MEM_COMMIT {
+            return None;
+        }
+        let base = info.BaseAddress as usize;
+        let offset = address.checked_sub(base)?;
+        let available = info.RegionSize.checked_sub(offset)?;
+        if available < requested && page_to_protection(info.Protect).is_readable() {
+            Some(available)
+        } else {
+            None
+        }
     }
 
     /// Writes up to `buffer.len()` bytes starting at `address`.

@@ -32,10 +32,17 @@ check: fmt-check clippy test doc-test doc
 # Type-check every target of the Windows backend from a non-Windows host.
 windows-check:
     cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+    cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
 
 # Lint every target of the Windows backend from a non-Windows host.
 windows-clippy:
     cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
+
+# Run Windows x64 and x86 tests in ignored workspace-local Wine prefixes.
+wine-test:
+    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
 
 # The complete local gate, including the Windows cross-checks.
 ci: check windows-check windows-clippy
@@ -57,3 +64,11 @@ package:
     cargo package --list --allow-dirty -p memdiver-sys
     cargo package --list --allow-dirty -p memdiver-core
     cargo package --list --allow-dirty -p memdiver
+
+# Stage the current change and create its blocking-review snapshot.
+snapshot id:
+    bash scripts/review-snapshot.sh snapshot {{id}}
+
+# Verify that the staged change equals its reviewed snapshot.
+snapshot-check id:
+    bash scripts/review-snapshot.sh check {{id}}

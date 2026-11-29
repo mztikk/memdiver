@@ -380,3 +380,31 @@ Do this deliberately; do not skip it because the diff is small.
 * Do not use language or standard-library features newer than the MSRV in
   library code. Test-only code may still be constrained by the CI MSRV job;
   prefer the same limits everywhere.
+
+## New workspace layout
+
+```text
+memdiver (façade, examples)  ->  memdiver-core (safe API)      ->  memdiver-sys (OS)
+                             ->  memdiver-image (PE32/PE32+ over &[u8])
+                             ->  memdiver-local (in-process, unsafe allowed)
+memdiver-integration-tests   ->  public API only, fixture binary
+```
+
+`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
+
+## New invariants
+
+19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`.
+20. `Pattern` slice scanning is public and deterministic. `find_unique` returns an error on zero or multiple matches and names the pattern. Patterns carry no game data; anchors and RVAs belong to consumers.
+21. Signature resolution (`Resolve` steps over a matched pattern) is generic: no game-specific section names, build numbers or anchor names. It validates operand offsets and instruction bounds before reading, and fails closed on out-of-range or overflow.
+22. `memdiver-image` parses borrowed bytes with bounds checks on every header, section and directory access. Truncated or hostile input returns an error, never a panic. It accepts both file bytes and copied memory.
+23. `memdiver-local` offers three explicit read modes (current-process `ReadProcessMemory`, direct copy with cached `VirtualQuery` regions, and i686 guarded copy). Each mode's failure modes are documented; the guarded copy's vectored exception handler is installed once and never removed. The direct reader's cache must be invalidated exactly when game code can run again, following Grimoire's existing rule.
+24. Local raw typed accessors use unaligned reads/writes only. Never create a reference to a foreign `T`, and never require the target's alignment.
+25. Allocation policy (near-window search, alignment, retries) lives in `memdiver-core`; `memdiver-sys` only wraps OS calls. `allocate_near` returns an owning handle that frees exactly once. Protection changes restore the exact previous value on every exit path, including errors.
+26. Wine/Proton discovery extends, not replaces, process pinning: a candidate is accepted only after its identity and image name are verified against the opened handle. Unreadable `/proc` fields are not matches.
+
+## Lint and gate additions
+
+- `memdiver-local`: `#![deny(missing_docs)]`, `unsafe_op_in_unsafe_fn = "deny"`, `// SAFETY:` on every unsafe block.
+- Host tests must cover the pure modules (patterns, image, signature resolution) on Linux. Windows mechanisms get cross-checks and Wine runs on i686 and x86_64.
+- `just ci` includes the new crates; add recipes rather than ad-hoc commands. Record Wine and i686 results under `reports/verification/`.
