@@ -18,7 +18,7 @@ impl Process {
     /// Returns [`Error::InvalidPattern`](crate::Error::InvalidPattern) for a
     /// zero-sized value, or the same errors as [`Process::find_patterns`].
     pub fn find_values<T: Pod>(&self, value: T, options: &ScanOptions) -> Result<Vec<Address>> {
-        let pattern = Pattern::from_exact_bytes(bytemuck::bytes_of(&value))?;
+        let pattern = Pattern::try_exact(bytemuck::bytes_of(&value))?;
         self.find_patterns(&pattern, options)
     }
 
@@ -33,7 +33,7 @@ impl Process {
         value: T,
         options: &ScanOptions,
     ) -> Result<Vec<Address>> {
-        let pattern = Pattern::from_exact_bytes(bytemuck::bytes_of(&value))?;
+        let pattern = Pattern::try_exact(bytemuck::bytes_of(&value))?;
         self.find_patterns_in_modules(&pattern, options)
     }
 
@@ -49,7 +49,7 @@ impl Process {
         value: T,
         options: &ScanOptions,
     ) -> Result<Vec<Address>> {
-        let pattern = Pattern::from_exact_bytes(bytemuck::bytes_of(&value))?;
+        let pattern = Pattern::try_exact(bytemuck::bytes_of(&value))?;
         self.find_patterns_in_module(module, &pattern, options)
     }
 
@@ -65,7 +65,7 @@ impl Process {
         value: T,
         options: &ScanOptions,
     ) -> Result<Vec<Address>> {
-        let pattern = Pattern::from_exact_bytes(bytemuck::bytes_of(&value))?;
+        let pattern = Pattern::try_exact(bytemuck::bytes_of(&value))?;
         self.find_patterns_in_module_of(module, &pattern, options)
     }
 }

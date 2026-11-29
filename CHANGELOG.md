@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 This project follows [SemVer](https://semver.org/). Before 1.0, the minor
 version is bumped for backwards-incompatible changes.
 
+## [Unreleased]
+
+### Added
+
+- Public `Pattern` slice scanning supports checked-offset matching, first/all/
+  unique searches, exact constructors, and both spaced and compact IDA syntax.
+  `FindError` rejects missing and ambiguous unique matches with exact match
+  evidence.
+
+### Fixed
+
+- Windows reads under Wine recover a proven readable prefix when
+  `ReadProcessMemory` reports `ERROR_PARTIAL_COPY` with a zero count and does
+  not copy the prefix. The original error remains unchanged unless a bounded
+  retry reads the complete prefix.
+
 ## [0.3.0] - 2026-11-09
 
 ### Breaking changes

@@ -487,9 +487,7 @@ fn scan_buffer(
         let Some(absolute) = base_value.checked_add(candidate as u64) else {
             break;
         };
-        if (alignment == 1 || absolute % alignment == 0)
-            && pattern.matches_at(&buffer[candidate..candidate + pattern_len])
-        {
+        if (alignment == 1 || absolute % alignment == 0) && pattern.matches_at(buffer, candidate) {
             hits.try_reserve(1).map_err(|source| Error::Allocation {
                 len: size_of::<Address>().saturating_mul(hits.len().saturating_add(1)),
                 source,

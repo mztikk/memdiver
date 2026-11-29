@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Fixture, MODULE_SIGNATURE, fixture_name, module_signature_text};
-use memdiver::{Address, Error, Pattern, ScanOptions};
+use memdiver::{Address, Error, FindError, Pattern, ScanOptions};
 
 fn pattern_for(bytes: &[u8]) -> Pattern {
     let text = bytes
@@ -331,4 +331,31 @@ fn zero_sized_value_scan_is_rejected() {
         matches!(error, Error::InvalidPattern { .. }),
         "unexpected {error:?}"
     );
+}
+
+#[test]
+fn public_slice_scanning_supports_compact_patterns_and_unique_resolution() {
+    let pattern = Pattern::parse("488B05????").expect("compact pattern");
+    let bytes = [
+        0x48, 0x8B, 0x05, 0x11, 0x22, 0, 0x48, 0x8B, 0x05, 0x33, 0x44,
+    ];
+    assert!(pattern.matches_at(&bytes, 6));
+    assert_eq!(pattern.find_first(&bytes), Some(0));
+    assert_eq!(pattern.find_all(&bytes), vec![0, 6]);
+    assert!(matches!(
+        pattern.find_unique(&bytes),
+        Err(FindError::Ambiguous {
+            count: 2,
+            first: 0,
+            second: 6,
+            ..
+        })
+    ));
+
+    let unique = Pattern::exact(&[0x33, 0x44]);
+    assert_eq!(unique.find_unique(&bytes), Ok(9));
+    assert!(matches!(
+        unique.find_unique(&[0; 4]),
+        Err(FindError::NotFound { .. })
+    ));
 }

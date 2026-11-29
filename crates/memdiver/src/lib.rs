@@ -38,7 +38,7 @@
 //! | Enumerate modules / module-at-address | yes | yes |
 //! | Query region protection | yes | yes |
 //! | Change region protection | no | yes |
-//! | Pattern scanning (modules or all readable memory) | yes | yes |
+//! | Pattern scanning (borrowed slices, modules, or all readable memory) | yes | yes |
 //! | Typed value scanning | yes | yes |
 //! | Batch reads and writes | yes | yes |
 //! | Pointer width and pointer chains | yes | yes |
@@ -79,7 +79,7 @@
 #![forbid(unsafe_code)]
 
 pub use memdiver_core::{
-    Address, Error, Export, Module, ModuleMap, OsError, OsErrorKind, Pattern, PointerWidth,
-    Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap, Result,
-    ScanOptions, enable_debug_privilege,
+    Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,
+    PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap,
+    Result, ScanOptions, enable_debug_privilege,
 };

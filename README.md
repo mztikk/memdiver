@@ -32,6 +32,7 @@ in CI).
 | Look up a module by name or address | yes | yes |
 | Read region protection | yes | yes |
 | Change region protection | no | yes |
+| Public slice pattern matching, all/overlapping and unique searches | yes | yes |
 | Wildcard pattern scan in one module or all modules | yes | yes |
 | Wildcard pattern scan in all readable memory | yes | yes |
 | Typed value scanning | yes | yes |
@@ -231,14 +232,15 @@ fn main() -> Result<(), memdiver::Error> {
 | `enable_debug_privilege()` | Opt-in Windows `SeDebugPrivilege` helper (Linux: unsupported). |
 | `Process::protect` | Change page protection (Windows only). |
 | `Address` | `u64` target address with checked arithmetic and hex formatting. |
-| `Pattern`, `ScanOptions` | Wildcard patterns and scan filtering. |
+| `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
 | `Export` | A named module export and its live address. |
 | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
 | `Protection` | Read / write / execute / guard flags. |
 | `Region`, `Module` | Snapshots with base, size, bounds checks, exact `Module::mappings`, and metadata. |
 
-All fallible operations return `memdiver::Result<T>`, an alias for
-`Result<T, memdiver::Error>`.
+Fallible process and operating-system operations return `memdiver::Result<T>`, an alias for
+`Result<T, memdiver::Error>`. `Pattern::find_unique` instead returns its typed
+`FindError` for missing or ambiguous slice matches.
 
 ### Errors
 

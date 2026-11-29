@@ -18,7 +18,8 @@
 //! | Typed values | yes | yes |
 //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
 //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
-//! | Pattern scanning | chunked readable-memory reads | chunked readable-memory reads |
+//! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
+//! | Process pattern scanning | chunked readable-memory reads | chunked readable-memory reads |
 //! | Typed value scanning / batch I/O | yes | yes |
 //! | Pointer width / chains | ELF class / implicit | `IsWow64Process2` (fallback `IsWow64Process`) / checked pointers |
 //! | Strings | C and UTF-16LE helpers | C and UTF-16LE helpers |
@@ -82,7 +83,7 @@ pub use address::Address;
 pub use error::{Error, Result};
 pub use exports::Export;
 pub use module::{Module, ModuleMap};
-pub use pattern::{Pattern, ScanOptions};
+pub use pattern::{FindError, Pattern, ScanOptions};
 pub use privilege::enable_debug_privilege;
 pub use process::{Process, ProcessAccess};
 pub use process_info::ProcessInfo;
