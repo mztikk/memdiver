@@ -70,13 +70,15 @@
 //!
 //! * `memdiver` — this façade and user-facing documentation.
 //! * `memdiver-core` — platform-independent safe API.
-//! * `memdiver-sys` — audited operating-system bindings (the only crate with
-//!   `unsafe` code).
+//! * `memdiver-image` — borrowed PE32/PE32+ file and loaded-image parsing.
+//! * `memdiver-sys` — audited operating-system bindings and `unsafe` code.
 //!
 //! [`Process`]: crate::Process
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
+
+pub use memdiver_image as image;
 
 pub use memdiver_core::{
     Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,

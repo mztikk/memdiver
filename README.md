@@ -41,7 +41,8 @@ in CI).
 | Bounded C strings and UTF-16LE strings | yes | yes |
 | Wait for process exit | yes | yes |
 | Enable SeDebugPrivilege (opt-in) | no | yes |
-| Module exports (PE / ELF) | yes | yes |
+| PE32/PE32+ file and loaded-image headers, sections, imports and exports | yes | yes |
+| Module exports (PE via `memdiver-image`, ELF via goblin) | yes | yes |
 | Detect target exit | yes | yes |
 | PID reuse cannot redirect access | yes | yes |
 
@@ -98,9 +99,10 @@ does not provide yet.
   patterns can be constructed from arbitrary memory.
 * **No panics on untrusted input.** Bad addresses, integer overflow, malformed
   procfs data, and permission failures are returned as errors.
-* **Narrow unsafe surface.** `memdiver` and `memdiver-core` forbid `unsafe` code.
-  All FFI and platform-specific logic lives in `memdiver-sys`, with every
-  `unsafe` block carrying a `SAFETY` justification.
+* **Narrow unsafe surface.** `memdiver`, `memdiver-core` and `memdiver-image`
+  forbid `unsafe` code. FFI and platform-specific logic live in `memdiver-sys`
+  (and the later in-process `memdiver-local` crate), with every `unsafe` block
+  carrying a `SAFETY` justification.
 
 ## Installation
 
@@ -111,12 +113,12 @@ The crates are published on crates.io:
 memdiver = "0.3.0"
 ```
 
-The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API), and
-`memdiver-sys` (operating-system bindings). Use a `path` dependency when working
-inside the workspace.
+The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
+`memdiver-image` (safe PE parser), and `memdiver-sys` (operating-system
+bindings). Use a `path` dependency when working inside the workspace.
 
-The crate is a façade over `memdiver-core`, which in turn uses the low-level
-`memdiver-sys` bindings. Most users only need `memdiver`.
+The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
+low-level `memdiver-sys` bindings. Most users only need `memdiver`.
 
 ## Quick start
 
@@ -233,6 +235,7 @@ fn main() -> Result<(), memdiver::Error> {
 | `Process::protect` | Change page protection (Windows only). |
 | `Address` | `u64` target address with checked arithmetic and hex formatting. |
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
+| `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
 | `Export` | A named module export and its live address. |
 | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
 | `Protection` | Read / write / execute / guard flags. |
@@ -496,13 +499,15 @@ development rules.
 ```text
 crates/memdiver          façade crate and examples (no unsafe)
 crates/memdiver-core     safe, platform-independent API (no unsafe)
-crates/memdiver-sys      Linux/Windows bindings (the only unsafe code)
+crates/memdiver-image    safe PE32/PE32+ file/loaded-image parser (no unsafe)
+crates/memdiver-sys      Linux/Windows bindings (unsafe OS mechanism)
 crates/memdiver-integration-tests
                         fixture binary + end-to-end tests
 ```
 
 Dependency direction is strictly one-way:
-`memdiver` → `memdiver-core` → `memdiver-sys`.
+`memdiver` → `memdiver-core` → `memdiver-sys`, with `memdiver-image` used by
+both the façade and core.
 
 ### Toolchain
 

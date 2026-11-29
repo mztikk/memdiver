@@ -1,0 +1,3757 @@
+# review snapshot: md-p2-image
+# base commit: d3fec0b33c89f916e6adffd9954d59d86346fd33
+# branch: main
+
+## changed files (status)
+M	.dsh/skills/memdiver-platform-backends/SKILL.md
+M	.dsh/skills/memdiver-review-gate/SKILL.md
+M	AGENTS.md
+M	CHANGELOG.md
+M	Cargo.lock
+M	Cargo.toml
+M	Justfile
+M	README.md
+M	STATUS.md
+M	crates/memdiver-core/Cargo.toml
+M	crates/memdiver-core/src/exports.rs
+A	crates/memdiver-image/Cargo.toml
+A	crates/memdiver-image/LICENSE-APACHE
+A	crates/memdiver-image/LICENSE-MIT
+A	crates/memdiver-image/src/lib.rs
+A	crates/memdiver-image/src/tests.rs
+M	crates/memdiver/Cargo.toml
+M	crates/memdiver/src/lib.rs
+A	reports/md-p2-image/parity.md
+A	reports/md-p2-image/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+b1b150e74bebdccb89d5d8724282eda97993916950271efda4d4d869d98857db  Cargo.lock  (lockfile)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
++ "memdiver-image",
++ "memdiver-image",
++[[package]]
++name = "memdiver-image"
++version = "0.3.0"
++dependencies = [
++ "thiserror",
++]
+-    "pe32",
+-    "pe64",
++memdiver-image = { path = "crates/memdiver-image", version = "0.3.0" }
++memdiver-image.workspace = true
++[package]
++name = "memdiver-image"
++description = "Bounds-checked PE32 and PE32+ parsing over borrowed file or loaded-image bytes"
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++authors.workspace = true
++license.workspace = true
++repository.workspace = true
++keywords.workspace = true
++categories.workspace = true
++readme = "../../README.md"
++exclude = ["src/tests.rs"]
++[dependencies]
++thiserror.workspace = true
++[lints]
++workspace = true
++memdiver-image.workspace = true
+
+## unsafe delta (added/removed lines mentioning unsafe)
+-workflow for `crates/memdiver-sys`, the only crate allowed to contain `unsafe`.
++workflow for `crates/memdiver-sys`. OS-facing unsafe also belongs here;
++`memdiver-local` separately owns in-process unsafe code.
+-`memdiver` and `memdiver-core` are `#![forbid(unsafe_code)]`. All `unsafe` lives
++`#![forbid(unsafe_code)]`. All `unsafe` lives in `memdiver-sys` and
+-`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
++`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver`, `memdiver-core` and `memdiver-image` remain `#![forbid(unsafe_code)]`.
+-* **Narrow unsafe surface.** `memdiver` and `memdiver-core` forbid `unsafe` code.
+-  `unsafe` block carrying a `SAFETY` justification.
++* **Narrow unsafe surface.** `memdiver`, `memdiver-core` and `memdiver-image`
++  forbid `unsafe` code. FFI and platform-specific logic live in `memdiver-sys`
++  (and the later in-process `memdiver-local` crate), with every `unsafe` block
+-crates/memdiver-sys      Linux/Windows bindings (the only unsafe code)
++crates/memdiver-image    safe PE32/PE32+ file/loaded-image parser (no unsafe)
++crates/memdiver-sys      Linux/Windows bindings (unsafe OS mechanism)
+-//!   `unsafe` code).
++//! * `memdiver-sys` — audited operating-system bindings and `unsafe` code.
+
+### BEGIN DIFF
+diff --git a/.dsh/skills/memdiver-platform-backends/SKILL.md b/.dsh/skills/memdiver-platform-backends/SKILL.md
+index 26ee34b..86f8d97 100644
+--- a/.dsh/skills/memdiver-platform-backends/SKILL.md
++++ b/.dsh/skills/memdiver-platform-backends/SKILL.md
+@@ -6,7 +6,8 @@ description: Use when adding or changing an operating-system operation in memdiv
+ # Working on the platform backends
+ 
+ Read [AGENTS.md](../../../AGENTS.md) first. This skill covers the concrete
+-workflow for `crates/memdiver-sys`, the only crate allowed to contain `unsafe`.
++workflow for `crates/memdiver-sys`. OS-facing unsafe also belongs here;
++`memdiver-local` separately owns in-process unsafe code.
+ 
+ ## Contract
+ 
+@@ -34,9 +35,10 @@ processes() -> Result<Vec<RawProcessInfo>>
+ enable_debug_privilege() -> Result<()>
+ ```
+ 
+-Module export parsing is a core concern: it reads the module file reported by
+-the OS and parses it with `goblin`. Do not move file-format parsing into
+-`memdiver-sys`; the sys layer only supplies module paths and memory access.
++Module export resolution is a core concern: it reads the module file reported
++by the OS, parses PE with `memdiver-image`, and parses ELF with `goblin`. Do not
++move file-format parsing into `memdiver-sys`; the sys layer only supplies module
++paths and memory access.
+ 
+ The safe layer owns name matching, ambiguity handling, scan scoping, pointer
+ chains, and string framing; the sys layer returns raw facts only.
+diff --git a/.dsh/skills/memdiver-review-gate/SKILL.md b/.dsh/skills/memdiver-review-gate/SKILL.md
+index 9680245..2fef1c9 100644
+--- a/.dsh/skills/memdiver-review-gate/SKILL.md
++++ b/.dsh/skills/memdiver-review-gate/SKILL.md
+@@ -83,8 +83,9 @@ touch code examples.
+ * **Waiting/privileges:** Linux waits on a verified pidfd and falls back to
+   polling only when pidfd is unavailable; timeouts do not report exit, and
+   privilege enabling is opt-in, never automatic.
+-* **Exports:** parsed from the module file with `goblin`; forwarders/ordinals are
+-  skipped, addresses are rebased and bounded to the live module.
++* **Exports:** parsed from the module file with `memdiver-image` (PE) or
++  `goblin` (ELF); forwarders/ordinals are skipped, addresses are rebased and
++  bounded to the live module.
+ * **Platform parity:** the README matrix and docs match the implementation;
+   unsupported operations return `Unsupported`, never fake success.
+ * **Resources:** every handle/descriptor closes exactly once on success and
+diff --git a/AGENTS.md b/AGENTS.md
+index 47ee113..dcbdc27 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -35,6 +35,7 @@ Never merge or commit:
+ 
+ ```text
+ memdiver (façade, examples)  ->  memdiver-core (safe API)  ->  memdiver-sys (OS)
++                             ->  memdiver-image (PE32/PE32+ parser)
+ memdiver-integration-tests   ->  memdiver (public API only)
+ ```
+ 
+@@ -45,9 +46,12 @@ Dependency direction is strictly one-way.
+   end-user ergonomics and does no type reinterpretation for callers.
+ * `crates/memdiver-core` owns the safe API: `Address`, `Process`, `ProcessInfo`,
+   `Error`, `Region`, `Module`, `Export`, `Pattern`, `ScanOptions`,
+-  pointer/string helpers, value and batch operations, export parsing
+-  (`goblin`), the wait wrapper, and typed I/O. It must not contain platform
+-  FFI.
++  pointer/string helpers, value and batch operations, export resolution
++  (`memdiver-image` for PE, `goblin` for ELF), the wait wrapper, and typed I/O.
++  It must not contain platform FFI.
++* `crates/memdiver-image` owns bounds-checked PE32/PE32+ parsing over borrowed
++  file and loaded-image bytes. It is `#![forbid(unsafe_code)]` and performs no
++  I/O or platform FFI.
+ * `crates/memdiver` re-exports the public API and holds user-facing
+   documentation and examples.
+ * `crates/memdiver-integration-tests` contains the fixture binary and tests that
+@@ -116,8 +120,9 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
+     returns `false` without treating the process as exited.
+ 15. **Privilege changes are opt-in.** Never enable `SeDebugPrivilege`
+     automatically. It is a separate function; on Linux it returns `Unsupported`.
+-16. **Exports reflect a module file, not patched memory.** Parse PE/ELF with
+-    `goblin` from the module path reported by the OS. On Linux resolve that path
++16. **Exports reflect a module file, not patched memory.** Parse PE with
++    `memdiver-image` and ELF with `goblin` from the module path reported by the
++    OS. On Linux resolve that path
+     through `/proc/<pid>/root` and check the inode; read only a regular file
+     bounded by `MAX_MODULE_FILE_SIZE` (devices, FIFOs, oversized files and
+     replaced files are errors). Document deleted/replaced files, PE forwarders,
+@@ -144,8 +149,9 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
+ 
+ ## Unsafe code policy
+ 
+-`memdiver` and `memdiver-core` are `#![forbid(unsafe_code)]`. All `unsafe` lives
+-in `memdiver-sys`.
++`memdiver`, `memdiver-core` and `memdiver-image` are
++`#![forbid(unsafe_code)]`. All `unsafe` lives in `memdiver-sys` and
++`memdiver-local`.
+ 
+ * Every `unsafe` block starts with a `// SAFETY:` comment naming the invariant
+   that makes it sound.
+@@ -240,8 +246,8 @@ in `memdiver-sys`.
+ * `enable_debug_privilege` opens the current process token, looks up
+   `SeDebugPrivilege`, and adjusts it. Check `ERROR_NOT_ALL_ASSIGNED` after a
+   successful `AdjustTokenPrivileges` call; map it to `PermissionDenied`.
+-* PE exports are parsed by `goblin` from the module file. Only absolute local
+-  drive paths are opened; UNC/network and device-namespace paths are rejected
++* PE exports are parsed by `memdiver-image` from the module file. Only absolute
++  local drive paths are opened; UNC/network and device-namespace paths are rejected
+   before opening. The file's `SizeOfImage` must match the live module image.
+   Include named, non-forwarded exports and rebase by `live module base + RVA`;
+   validate the result stays inside the live image.
+@@ -390,7 +396,7 @@ memdiver (façade, examples)  ->  memdiver-core (safe API)      ->  memdiver-sys
+ memdiver-integration-tests   ->  public API only, fixture binary
+ ```
+ 
+-`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
++`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver`, `memdiver-core` and `memdiver-image` remain `#![forbid(unsafe_code)]`.
+ 
+ ## New invariants
+ 
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8d59399..f464bf5 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,10 @@ version is bumped for backwards-incompatible changes.
+ 
+ ### Added
+ 
++- New safe `memdiver-image` crate ports SenLoom's bounds-checked PE32/PE32+
++  parser for borrowed file and loaded-image bytes, including sections, data
++  directories, RVA translation, imports and exports. Core PE export resolution
++  now uses it; goblin remains only for ELF.
+ - Public `Pattern` slice scanning supports checked-offset matching, first/all/
+   unique searches, exact constructors, and both spaced and compact IDA syntax.
+   `FindError` rejects missing and ambiguous unique matches with exact match
+diff --git a/Cargo.lock b/Cargo.lock
+index 05af9ba..eedeb9d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -48,6 +48,7 @@ name = "memdiver"
+ version = "0.3.0"
+ dependencies = [
+  "memdiver-core",
++ "memdiver-image",
+ ]
+ 
+ [[package]]
+@@ -57,10 +58,18 @@ dependencies = [
+  "bytemuck",
+  "goblin",
+  "memchr",
++ "memdiver-image",
+  "memdiver-sys",
+  "thiserror",
+ ]
+ 
++[[package]]
++name = "memdiver-image"
++version = "0.3.0"
++dependencies = [
++ "thiserror",
++]
++
+ [[package]]
+ name = "memdiver-integration-tests"
+ version = "0.3.0"
+diff --git a/Cargo.toml b/Cargo.toml
+index 084ceb5..bedb996 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -20,8 +20,6 @@ goblin = { version = "0.10", default-features = false, features = [
+     "endian_fd",
+     "elf32",
+     "elf64",
+-    "pe32",
+-    "pe64",
+ ] }
+ libc = "0.2"
+ memchr = "2"
+@@ -38,6 +36,7 @@ windows-sys = { version = "0.59", features = [
+ ] }
+ 
+ memdiver-core = { path = "crates/memdiver-core", version = "0.3.0" }
++memdiver-image = { path = "crates/memdiver-image", version = "0.3.0" }
+ memdiver-sys = { path = "crates/memdiver-sys", version = "0.3.0" }
+ memdiver = { path = "crates/memdiver", version = "0.3.0" }
+ 
+diff --git a/Justfile b/Justfile
+index 01cc5f8..774215d 100644
+--- a/Justfile
++++ b/Justfile
+@@ -62,6 +62,7 @@ example-self:
+ # List the files that would be packaged for each library crate.
+ package:
+     cargo package --list --allow-dirty -p memdiver-sys
++    cargo package --list --allow-dirty -p memdiver-image
+     cargo package --list --allow-dirty -p memdiver-core
+     cargo package --list --allow-dirty -p memdiver
+ 
+diff --git a/README.md b/README.md
+index 534704d..88b272b 100644
+--- a/README.md
++++ b/README.md
+@@ -41,7 +41,8 @@ in CI).
+ | Bounded C strings and UTF-16LE strings | yes | yes |
+ | Wait for process exit | yes | yes |
+ | Enable SeDebugPrivilege (opt-in) | no | yes |
+-| Module exports (PE / ELF) | yes | yes |
++| PE32/PE32+ file and loaded-image headers, sections, imports and exports | yes | yes |
++| Module exports (PE via `memdiver-image`, ELF via goblin) | yes | yes |
+ | Detect target exit | yes | yes |
+ | PID reuse cannot redirect access | yes | yes |
+ 
+@@ -98,9 +99,10 @@ does not provide yet.
+   patterns can be constructed from arbitrary memory.
+ * **No panics on untrusted input.** Bad addresses, integer overflow, malformed
+   procfs data, and permission failures are returned as errors.
+-* **Narrow unsafe surface.** `memdiver` and `memdiver-core` forbid `unsafe` code.
+-  All FFI and platform-specific logic lives in `memdiver-sys`, with every
+-  `unsafe` block carrying a `SAFETY` justification.
++* **Narrow unsafe surface.** `memdiver`, `memdiver-core` and `memdiver-image`
++  forbid `unsafe` code. FFI and platform-specific logic live in `memdiver-sys`
++  (and the later in-process `memdiver-local` crate), with every `unsafe` block
++  carrying a `SAFETY` justification.
+ 
+ ## Installation
+ 
+@@ -111,12 +113,12 @@ The crates are published on crates.io:
+ memdiver = "0.3.0"
+ ```
+ 
+-The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API), and
+-`memdiver-sys` (operating-system bindings). Use a `path` dependency when working
+-inside the workspace.
++The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
++`memdiver-image` (safe PE parser), and `memdiver-sys` (operating-system
++bindings). Use a `path` dependency when working inside the workspace.
+ 
+-The crate is a façade over `memdiver-core`, which in turn uses the low-level
+-`memdiver-sys` bindings. Most users only need `memdiver`.
++The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
++low-level `memdiver-sys` bindings. Most users only need `memdiver`.
+ 
+ ## Quick start
+ 
+@@ -233,6 +235,7 @@ fn main() -> Result<(), memdiver::Error> {
+ | `Process::protect` | Change page protection (Windows only). |
+ | `Address` | `u64` target address with checked arithmetic and hex formatting. |
+ | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
++| `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
+ | `Export` | A named module export and its live address. |
+ | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
+ | `Protection` | Read / write / execute / guard flags. |
+@@ -496,13 +499,15 @@ development rules.
+ ```text
+ crates/memdiver          façade crate and examples (no unsafe)
+ crates/memdiver-core     safe, platform-independent API (no unsafe)
+-crates/memdiver-sys      Linux/Windows bindings (the only unsafe code)
++crates/memdiver-image    safe PE32/PE32+ file/loaded-image parser (no unsafe)
++crates/memdiver-sys      Linux/Windows bindings (unsafe OS mechanism)
+ crates/memdiver-integration-tests
+                         fixture binary + end-to-end tests
+ ```
+ 
+ Dependency direction is strictly one-way:
+-`memdiver` → `memdiver-core` → `memdiver-sys`.
++`memdiver` → `memdiver-core` → `memdiver-sys`, with `memdiver-image` used by
++both the façade and core.
+ 
+ ### Toolchain
+ 
+diff --git a/STATUS.md b/STATUS.md
+index 9b3ead7..98b7db8 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `253a68e` (`chore: set up extraction workflow`).
+-- Previous review task: `setup-tooling` (APPROVED).
+-- Current phase: P1 (`md-p1-pattern`).
+-- Completed phases: setup.
++- Previous pushed commit: `d3fec0b` (`feat: add public slice pattern scanning`).
++- Previous review task: `md-p1-pattern` (APPROVED).
++- Current phase: P2 (`md-p2-image`).
++- Completed phases: setup, P1.
+ - Active constraints: source repositories are read-only; every commit requires a blocking extraction review; no crates.io publishing.
+diff --git a/crates/memdiver-core/Cargo.toml b/crates/memdiver-core/Cargo.toml
+index 0112f43..c06e02a 100644
+--- a/crates/memdiver-core/Cargo.toml
++++ b/crates/memdiver-core/Cargo.toml
+@@ -16,6 +16,7 @@ bytemuck.workspace = true
+ goblin.workspace = true
+ memchr.workspace = true
+ thiserror.workspace = true
++memdiver-image.workspace = true
+ memdiver-sys.workspace = true
+ 
+ [lints]
+diff --git a/crates/memdiver-core/src/exports.rs b/crates/memdiver-core/src/exports.rs
+index aedc92e..7049c68 100644
+--- a/crates/memdiver-core/src/exports.rs
++++ b/crates/memdiver-core/src/exports.rs
+@@ -6,6 +6,7 @@ use goblin::elf::header::{ET_DYN, ET_EXEC};
+ use goblin::elf::sym::{
+     STB_GLOBAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STV_DEFAULT, STV_PROTECTED,
+ };
++use memdiver_image::PeImage;
+ 
+ use crate::{Address, Error, Module, Process, Result};
+ 
+@@ -140,32 +141,22 @@ fn parse_exports(pid: u32, module: &Module, bytes: &[u8]) -> Result<Vec<Export>>
+             goblin::elf::Elf::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
+         elf_exports(pid, module, &elf)
+     } else if bytes.starts_with(b"MZ") {
+-        let pe = goblin::pe::PE::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
++        let pe = PeImage::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
+         // Windows reports SizeOfImage for the live module. A replaced or
+         // otherwise different file usually has a different image size, so
+         // refuse to resolve exports from it. Linux module sizes are mapping
+         // spans, not PE image sizes, so the check is Windows-only.
+         #[cfg(windows)]
+-        if let Some(optional_header) = pe.header.optional_header.as_ref() {
+-            let file_image_size = u64::from(optional_header.windows_fields.size_of_image);
+-            if file_image_size != module.size() {
+-                return Err(Error::ModuleExports {
+-                    pid,
+-                    module: module.name().to_owned(),
+-                    path: module.path().to_path_buf(),
+-                    reason: format!(
+-                        "module file image size {file_image_size} does not match the live image size {}",
+-                        module.size()
+-                    ),
+-                });
+-            }
+-        }
+-        if pe_has_export_directory(&pe) && pe.export_data.is_none() {
++        if u64::from(pe.size_of_image()) != module.size() {
++            let file_image_size = pe.size_of_image();
+             return Err(Error::ModuleExports {
+                 pid,
+                 module: module.name().to_owned(),
+                 path: module.path().to_path_buf(),
+-                reason: "the PE export directory is present but could not be parsed".to_owned(),
++                reason: format!(
++                    "module file image size {file_image_size} does not match the live image size {}",
++                    module.size()
++                ),
+             });
+         }
+         pe_exports(pid, module, &pe)
+@@ -179,7 +170,11 @@ fn parse_exports(pid: u32, module: &Module, bytes: &[u8]) -> Result<Vec<Export>>
+     }
+ }
+ 
+-fn parse_error(pid: u32, module: &Module, error: goblin::error::Error) -> Error {
++fn parse_error(
++    pid: u32,
++    module: &Module,
++    error: impl std::error::Error + Send + Sync + 'static,
++) -> Error {
+     Error::ModuleParse {
+         pid,
+         module: module.name().to_owned(),
+@@ -189,14 +184,6 @@ fn parse_error(pid: u32, module: &Module, error: goblin::error::Error) -> Error
+     }
+ }
+ 
+-fn pe_has_export_directory(pe: &goblin::pe::PE<'_>) -> bool {
+-    pe.header
+-        .optional_header
+-        .as_ref()
+-        .and_then(|header| header.data_directories.get_export_table())
+-        .is_some_and(|directory| directory.virtual_address != 0 && directory.size != 0)
+-}
+-
+ /// Inserts one symbol, preferring the default (non-hidden) version of a name.
+ ///
+ /// ELF dynamic symbol tables can contain several symbols with one name: the
+@@ -280,21 +267,24 @@ fn elf_exports(pid: u32, module: &Module, elf: &goblin::elf::Elf<'_>) -> Result<
+         .collect())
+ }
+ 
+-fn pe_exports(_pid: u32, module: &Module, pe: &goblin::pe::PE<'_>) -> Result<Vec<Export>> {
++fn pe_exports(pid: u32, module: &Module, pe: &PeImage<'_>) -> Result<Vec<Export>> {
++    let parsed = pe.exports().map_err(|error| Error::ModuleExports {
++        pid,
++        module: module.name().to_owned(),
++        path: module.path().to_path_buf(),
++        reason: error.to_string(),
++    })?;
+     let base = module.base().get();
+     let image_end = module.end().get();
+     let mut exports = BTreeMap::new();
+-    for export in &pe.exports {
+-        let Some(name) = export.name else {
++    for export in &parsed {
++        let Some(name) = export.name.as_deref() else {
+             continue;
+         };
+-        if name.is_empty() || export.rva == 0 || export.reexport.is_some() {
++        if name.is_empty() || export.rva == 0 || export.forwarder.is_some() {
+             continue;
+         }
+-        let Ok(rva) = u64::try_from(export.rva) else {
+-            continue;
+-        };
+-        let Some(address) = pe_export_address(base, rva, image_end) else {
++        let Some(address) = pe_export_address(base, u64::from(export.rva), image_end) else {
+             continue;
+         };
+         insert_default_export(&mut exports, name, Address::new(address), false);
+@@ -552,6 +542,15 @@ mod tests {
+         assert!(error.source().is_none());
+     }
+ 
++    #[test]
++    fn malformed_pe_keeps_the_image_parser_source() {
++        use std::error::Error as _;
++
++        let error = parse_exports(42, &test_module(), b"MZ").expect_err("truncated PE");
++        assert!(matches!(error, Error::ModuleParse { .. }), "{error:?}");
++        assert!(error.source().is_some());
++    }
++
+     #[test]
+     fn prefers_the_default_symbol_version() {
+         let mut exports = BTreeMap::new();
+diff --git a/crates/memdiver-image/Cargo.toml b/crates/memdiver-image/Cargo.toml
+new file mode 100644
+index 0000000..0eaa7fe
+--- /dev/null
++++ b/crates/memdiver-image/Cargo.toml
+@@ -0,0 +1,19 @@
++[package]
++name = "memdiver-image"
++description = "Bounds-checked PE32 and PE32+ parsing over borrowed file or loaded-image bytes"
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++authors.workspace = true
++license.workspace = true
++repository.workspace = true
++keywords.workspace = true
++categories.workspace = true
++readme = "../../README.md"
++exclude = ["src/tests.rs"]
++
++[dependencies]
++thiserror.workspace = true
++
++[lints]
++workspace = true
+diff --git a/crates/memdiver-image/LICENSE-APACHE b/crates/memdiver-image/LICENSE-APACHE
+new file mode 100644
+index 0000000..1b5ec8b
+--- /dev/null
++++ b/crates/memdiver-image/LICENSE-APACHE
+@@ -0,0 +1,176 @@
++                              Apache License
++                        Version 2.0, January 2004
++                     http://www.apache.org/licenses/
++
++TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++1. Definitions.
++
++   "License" shall mean the terms and conditions for use, reproduction,
++   and distribution as defined by Sections 1 through 9 of this document.
++
++   "Licensor" shall mean the copyright owner or entity authorized by
++   the copyright owner that is granting the License.
++
++   "Legal Entity" shall mean the union of the acting entity and all
++   other entities that control, are controlled by, or are under common
++   control with that entity. For the purposes of this definition,
++   "control" means (i) the power, direct or indirect, to cause the
++   direction or management of such entity, whether by contract or
++   otherwise, or (ii) ownership of fifty percent (50%) or more of the
++   outstanding shares, or (iii) beneficial ownership of such entity.
++
++   "You" (or "Your") shall mean an individual or Legal Entity
++   exercising permissions granted by this License.
++
++   "Source" form shall mean the preferred form for making modifications,
++   including but not limited to software source code, documentation
++   source, and configuration files.
++
++   "Object" form shall mean any form resulting from mechanical
++   transformation or translation of a Source form, including but
++   not limited to compiled object code, generated documentation,
++   and conversions to other media types.
++
++   "Work" shall mean the work of authorship, whether in Source or
++   Object form, made available under the License, as indicated by a
++   copyright notice that is included in or attached to the work
++   (an example is provided in the Appendix below).
++
++   "Derivative Works" shall mean any work, whether in Source or Object
++   form, that is based on (or derived from) the Work and for which the
++   editorial revisions, annotations, elaborations, or other modifications
++   represent, as a whole, an original work of authorship. For the purposes
++   of this License, Derivative Works shall not include works that remain
++   separable from, or merely link (or bind by name) to the interfaces of,
++   the Work and Derivative Works thereof.
++
++   "Contribution" shall mean any work of authorship, including
++   the original version of the Work and any modifications or additions
++   to that Work or Derivative Works thereof, that is intentionally
++   submitted to Licensor for inclusion in the Work by the copyright owner
++   or by an individual or Legal Entity authorized to submit on behalf of
++   the copyright owner. For the purposes of this definition, "submitted"
++   means any form of electronic, verbal, or written communication sent
++   to the Licensor or its representatives, including but not limited to
++   communication on electronic mailing lists, source code control systems,
++   and issue tracking systems that are managed by, or on behalf of, the
++   Licensor for the purpose of discussing and improving the Work, but
++   excluding communication that is conspicuously marked or otherwise
++   designated in writing by the copyright owner as "Not a Contribution."
++
++   "Contributor" shall mean Licensor and any individual or Legal Entity
++   on behalf of whom a Contribution has been received by Licensor and
++   subsequently incorporated within the Work.
++
++2. Grant of Copyright License. Subject to the terms and conditions of
++   this License, each Contributor hereby grants to You a perpetual,
++   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++   copyright license to reproduce, prepare Derivative Works of,
++   publicly display, publicly perform, sublicense, and distribute the
++   Work and such Derivative Works in Source or Object form.
++
++3. Grant of Patent License. Subject to the terms and conditions of
++   this License, each Contributor hereby grants to You a perpetual,
++   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++   (except as stated in this section) patent license to make, have made,
++   use, offer to sell, sell, import, and otherwise transfer the Work,
++   where such license applies only to those patent claims licensable
++   by such Contributor that are necessarily infringed by their
++   Contribution(s) alone or by combination of their Contribution(s)
++   with the Work to which such Contribution(s) was submitted. If You
++   institute patent litigation against any entity (including a
++   cross-claim or counterclaim in a lawsuit) alleging that the Work
++   or a Contribution incorporated within the Work constitutes direct
++   or contributory patent infringement, then any patent licenses
++   granted to You under this License for that Work shall terminate
++   as of the date such litigation is filed.
++
++4. Redistribution. You may reproduce and distribute copies of the
++   Work or Derivative Works thereof in any medium, with or without
++   modifications, and in Source or Object form, provided that You
++   meet the following conditions:
++
++   (a) You must give any other recipients of the Work or
++       Derivative Works a copy of this License; and
++
++   (b) You must cause any modified files to carry prominent notices
++       stating that You changed the files; and
++
++   (c) You must retain, in the Source form of any Derivative Works
++       that You distribute, all copyright, patent, trademark, and
++       attribution notices from the Source form of the Work,
++       excluding those notices that do not pertain to any part of
++       the Derivative Works; and
++
++   (d) If the Work includes a "NOTICE" text file as part of its
++       distribution, then any Derivative Works that You distribute must
++       include a readable copy of the attribution notices contained
++       within such NOTICE file, excluding those notices that do not
++       pertain to any part of the Derivative Works, in at least one
++       of the following places: within a NOTICE text file distributed
++       as part of the Derivative Works; within the Source form or
++       documentation, if provided along with the Derivative Works; or,
++       within a display generated by the Derivative Works, if and
++       wherever such third-party notices normally appear. The contents
++       of the NOTICE file are for informational purposes only and
++       do not modify the License. You may add Your own attribution
++       notices within Derivative Works that You distribute, alongside
++       or as an addendum to the NOTICE text from the Work, provided
++       that such additional attribution notices cannot be construed
++       as modifying the License.
++
++   You may add Your own copyright statement to Your modifications and
++   may provide additional or different license terms and conditions
++   for use, reproduction, or distribution of Your modifications, or
++   for any such Derivative Works as a whole, provided Your use,
++   reproduction, and distribution of the Work otherwise complies with
++   the conditions stated in this License.
++
++5. Submission of Contributions. Unless You explicitly state otherwise,
++   any Contribution intentionally submitted for inclusion in the Work
++   by You to the Licensor shall be under the terms and conditions of
++   this License, without any additional terms or conditions.
++   Notwithstanding the above, nothing herein shall supersede or modify
++   the terms of any separate license agreement you may have executed
++   with Licensor regarding such Contributions.
++
++6. Trademarks. This License does not grant permission to use the trade
++   names, trademarks, service marks, or product names of the Licensor,
++   except as required for reasonable and customary use in describing the
++   origin of the Work and reproducing the content of the NOTICE file.
++
++7. Disclaimer of Warranty. Unless required by applicable law or
++   agreed to in writing, Licensor provides the Work (and each
++   Contributor provides its Contributions) on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++   implied, including, without limitation, any warranties or conditions
++   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++   PARTICULAR PURPOSE. You are solely responsible for determining the
++   appropriateness of using or redistributing the Work and assume any
++   risks associated with Your exercise of permissions under this License.
++
++8. Limitation of Liability. In no event and under no legal theory,
++   whether in tort (including negligence), contract, or otherwise,
++   unless required by applicable law (such as deliberate and grossly
++   negligent acts) or agreed to in writing, shall any Contributor be
++   liable to You for damages, including any direct, indirect, special,
++   incidental, or consequential damages of any character arising as a
++   result of this License or out of the use or inability to use the
++   Work (including but not limited to damages for loss of goodwill,
++   work stoppage, computer failure or malfunction, or any and all
++   other commercial damages or losses), even if such Contributor
++   has been advised of the possibility of such damages.
++
++9. Accepting Warranty or Additional Liability. While redistributing
++   the Work or Derivative Works thereof, You may choose to offer,
++   and charge a fee for, acceptance of support, warranty, indemnity,
++   or other liability obligations and/or rights consistent with this
++   License. However, in accepting such obligations, You may act only
++   on Your own behalf and on Your sole responsibility, not on behalf
++   of any other Contributor, and only if You agree to indemnify,
++   defend, and hold each Contributor harmless for any liability
++   incurred by, or claims asserted against, such Contributor by reason
++   of your accepting any such warranty or additional liability.
++
++END OF TERMS AND CONDITIONS
+diff --git a/crates/memdiver-image/LICENSE-MIT b/crates/memdiver-image/LICENSE-MIT
+new file mode 100644
+index 0000000..31aa793
+--- /dev/null
++++ b/crates/memdiver-image/LICENSE-MIT
+@@ -0,0 +1,23 @@
++Permission is hereby granted, free of charge, to any
++person obtaining a copy of this software and associated
++documentation files (the "Software"), to deal in the
++Software without restriction, including without
++limitation the rights to use, copy, modify, merge,
++publish, distribute, sublicense, and/or sell copies of
++the Software, and to permit persons to whom the Software
++is furnished to do so, subject to the following
++conditions:
++
++The above copyright notice and this permission notice
++shall be included in all copies or substantial portions
++of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
++ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
++TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
++PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
++SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
++CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
++OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
++IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++DEALINGS IN THE SOFTWARE.
+diff --git a/crates/memdiver-image/src/lib.rs b/crates/memdiver-image/src/lib.rs
+new file mode 100644
+index 0000000..94d731c
+--- /dev/null
++++ b/crates/memdiver-image/src/lib.rs
+@@ -0,0 +1,1192 @@
++#![forbid(unsafe_code)]
++#![deny(missing_docs)]
++
++//! Bounds-checked parsing of PE32 and PE32+ images.
++//!
++//! PE metadata is needed in two situations:
++//!
++//! * offline, when tools and tests inspect a game executable on disk;
++//! * at runtime, when the injected runtime reads the loaded module headers from
++//!   guest memory to translate RVAs into virtual addresses.
++//!
++//! Header parsing is shared and performs no I/O. [`PeImage`] borrows the bytes
++//! it parses, so it works for both a file mapping and a copied memory region.
++//! Export and import directories are decoded lazily and never assume that the
++//! complete file is present.
++
++use std::fmt;
++
++use thiserror::Error;
++
++/// Maximum number of sections accepted by the PE/COFF specification.
++pub const MAX_SECTIONS: usize = 96;
++
++const MAX_DECODED_EXPORTS: usize = 1_000_000;
++const MAX_DECODED_IMPORTS: usize = 65_536;
++const MAX_DECODED_STRING_BYTES: usize = 8 * 1024 * 1024;
++const MAX_IMPORT_DESCRIPTORS: usize = 4096;
++const MAX_THUNKS_PER_DESCRIPTOR: usize = 65_536;
++
++/// Errors returned while parsing an image.
++#[derive(Debug, Error, Clone, PartialEq, Eq)]
++pub enum PeError {
++    /// The input is too small to contain the requested header.
++    #[error("image is too small: need at least {needed} bytes, have {available}")]
++    TooSmall {
++        /// Minimum required size.
++        needed: usize,
++        /// Actual size.
++        available: usize,
++    },
++    /// The DOS magic (`MZ`) is missing.
++    #[error("missing DOS `MZ` signature")]
++    BadDosSignature,
++    /// The PE signature is missing.
++    #[error("missing `PE\\0\\0` signature")]
++    BadPeSignature,
++    /// The optional header magic is neither PE32 nor PE32+.
++    #[error("unsupported optional-header magic 0x{magic:04x}")]
++    BadOptionalMagic {
++        /// Observed magic.
++        magic: u16,
++    },
++    /// A structure points outside the available bytes.
++    #[error("field `{field}` is out of bounds (offset 0x{offset:x}, size {size})")]
++    OutOfBounds {
++        /// Field description.
++        field: &'static str,
++        /// Offset that was being read.
++        offset: usize,
++        /// Number of bytes needed.
++        size: usize,
++    },
++    /// The declared section count exceeds the format limit.
++    #[error("invalid section count {count} (maximum {MAX_SECTIONS})")]
++    InvalidSectionCount {
++        /// Declared count.
++        count: usize,
++    },
++    /// The optional header is smaller than its declared magic requires.
++    #[error("optional header is {actual} bytes, but its format requires at least {minimum}")]
++    InvalidOptionalHeaderSize {
++        /// Declared size.
++        actual: usize,
++        /// Minimum size for the format.
++        minimum: usize,
++    },
++    /// The export directory is malformed.
++    #[error("malformed export directory: {reason}")]
++    BadExports {
++        /// Description of the problem.
++        reason: String,
++    },
++    /// The import directory is malformed.
++    #[error("malformed import directory: {reason}")]
++    BadImports {
++        /// Description of the problem.
++        reason: String,
++    },
++}
++
++/// Result alias for PE parsing.
++pub type Result<T> = std::result::Result<T, PeError>;
++
++/// Byte layout used by a borrowed PE image.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub enum ImageLayout {
++    /// On-disk bytes, where section data is addressed by `PointerToRawData`.
++    File,
++    /// Copied loaded-image bytes, where section data begins at its RVA.
++    Loaded,
++}
++
++/// The machine type declared by the COFF header.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub enum Machine {
++    /// 32-bit x86.
++    I386,
++    /// 64-bit x86-64.
++    Amd64,
++    /// Some other machine type.
++    Other(u16),
++}
++
++impl Machine {
++    /// The raw COFF machine value.
++    #[must_use]
++    pub const fn raw(self) -> u16 {
++        match self {
++            Self::I386 => 0x014c,
++            Self::Amd64 => 0x8664,
++            Self::Other(value) => value,
++        }
++    }
++}
++
++impl fmt::Display for Machine {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::I386 => f.write_str("i386"),
++            Self::Amd64 => f.write_str("amd64"),
++            Self::Other(value) => write!(f, "machine(0x{value:04x})"),
++        }
++    }
++}
++
++/// An RVA and size pair from the optional header data directories.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct DataDirectory {
++    /// Relative virtual address.
++    pub rva: u32,
++    /// Size in bytes.
++    pub size: u32,
++}
++
++impl DataDirectory {
++    /// Returns `true` when the directory is absent.
++    #[must_use]
++    pub const fn is_empty(self) -> bool {
++        self.rva == 0 || self.size == 0
++    }
++}
++
++/// A section header.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Section {
++    /// Raw eight-byte section name, including any NUL padding.
++    pub raw_name: [u8; 8],
++    /// Virtual size as declared by the section header.
++    pub virtual_size: u32,
++    /// Virtual address (RVA) of the section.
++    pub virtual_address: u32,
++    /// Size of the section on disk.
++    pub size_of_raw_data: u32,
++    /// File offset of the section data.
++    pub pointer_to_raw_data: u32,
++    /// Section characteristics flags.
++    pub characteristics: u32,
++}
++
++impl Section {
++    /// Returns the section name, lossily decoded.
++    #[must_use]
++    pub fn name(&self) -> std::borrow::Cow<'_, str> {
++        let end = self
++            .raw_name
++            .iter()
++            .position(|byte| *byte == 0)
++            .unwrap_or(self.raw_name.len());
++        String::from_utf8_lossy(&self.raw_name[..end])
++    }
++
++    /// The number of bytes the section occupies in memory, using the larger of
++    /// virtual and raw size as Windows does.
++    #[must_use]
++    pub fn virtual_span(&self) -> u32 {
++        self.virtual_size.max(self.size_of_raw_data)
++    }
++
++    /// The number of bytes the loader maps for this section.
++    #[must_use]
++    pub fn loaded_size(&self) -> u32 {
++        self.virtual_span()
++    }
++
++    /// Number of loaded bytes useful for a file-backed content scan.
++    ///
++    /// A zero virtual size falls back to the raw size; otherwise the raw size is
++    /// capped to the declared virtual size.
++    #[must_use]
++    pub fn scan_len(&self) -> u32 {
++        if self.virtual_size == 0 {
++            self.size_of_raw_data
++        } else {
++            self.size_of_raw_data.min(self.virtual_size)
++        }
++    }
++
++    /// File-backed bytes of this section, clamped to the available file.
++    ///
++    /// Use [`PeImage::read_rva`] when a short range must be rejected instead.
++    #[must_use]
++    pub fn raw_bytes<'a>(&self, file: &'a [u8]) -> Option<&'a [u8]> {
++        let start = usize::try_from(self.pointer_to_raw_data).ok()?;
++        let len = usize::try_from(self.size_of_raw_data).ok()?;
++        let end = start.checked_add(len)?.min(file.len());
++        file.get(start..end)
++    }
++
++    /// Returns `true` for writable, non-executable data.
++    #[must_use]
++    pub const fn is_writable_data(&self) -> bool {
++        self.is_writable() && !self.is_executable()
++    }
++
++    /// Returns `true` when the section declares `IMAGE_SCN_MEM_EXECUTE`.
++    #[must_use]
++    pub const fn is_executable(&self) -> bool {
++        self.characteristics & 0x2000_0000 != 0
++    }
++
++    /// Returns `true` when the section declares `IMAGE_SCN_MEM_WRITE`.
++    #[must_use]
++    pub const fn is_writable(&self) -> bool {
++        self.characteristics & 0x8000_0000 != 0
++    }
++
++    /// Returns `true` for `IMAGE_SCN_CNT_CODE`.
++    #[must_use]
++    pub const fn is_code(&self) -> bool {
++        self.characteristics & 0x0000_0020 != 0
++    }
++
++    /// Returns `true` when `rva` lies inside this section.
++    #[must_use]
++    pub fn contains_rva(&self, rva: u32) -> bool {
++        let start = u64::from(self.virtual_address);
++        let end = start + u64::from(self.virtual_span());
++        let value = u64::from(rva);
++        value >= start && value < end
++    }
++}
++
++/// A named or ordinal PE export.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Export {
++    /// Export name, when the export is named.
++    pub name: Option<String>,
++    /// Export ordinal (already biased by the export base).
++    pub ordinal: u32,
++    /// RVA of the exported code or data.
++    pub rva: u32,
++    /// Forwarder string (`DLL.Function`) when the export forwards elsewhere.
++    pub forwarder: Option<String>,
++}
++
++/// One imported function.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Import {
++    /// The importing DLL name.
++    pub dll: String,
++    /// Function name, when imported by name.
++    pub name: Option<String>,
++    /// Function ordinal, when imported by ordinal.
++    pub ordinal: Option<u16>,
++    /// RVA of the import address table slot that receives the resolved address.
++    pub iat_rva: u32,
++}
++
++/// A parsed PE image.
++#[derive(Debug, Clone)]
++pub struct PeImage<'a> {
++    data: &'a [u8],
++    layout: ImageLayout,
++    machine: Machine,
++    is_64: bool,
++    optional_magic: u16,
++    image_base: u64,
++    entry_point: u32,
++    section_alignment: u32,
++    file_alignment: u32,
++    size_of_image: u32,
++    size_of_headers: u32,
++    checksum: u32,
++    subsystem: u16,
++    dll_characteristics: u16,
++    characteristics: u16,
++    timestamp: u32,
++    sections: Vec<Section>,
++    directories: Vec<DataDirectory>,
++}
++
++impl<'a> PeImage<'a> {
++    /// Parses the headers of an on-disk PE image.
++    ///
++    /// Only headers are read here. Export/import decoding requires the relevant
++    /// data to be present and reports a bounds error otherwise. Use
++    /// [`PeImage::parse_with_layout`] for copied loaded-image bytes.
++    ///
++    /// # Errors
++    ///
++    /// Returns a [`PeError`] when the image is not a structurally valid PE file.
++    pub fn parse(data: &'a [u8]) -> Result<Self> {
++        Self::parse_with_layout(data, ImageLayout::File)
++    }
++
++    /// Parses PE headers using an explicit file or loaded-image byte layout.
++    ///
++    /// # Errors
++    ///
++    /// Returns a [`PeError`] when any required header is malformed, truncated,
++    /// inconsistent with the machine type, or outside the borrowed bytes.
++    pub fn parse_with_layout(data: &'a [u8], layout: ImageLayout) -> Result<Self> {
++        if read_array::<2>(data, 0, "e_magic")? != *b"MZ" {
++            return Err(PeError::BadDosSignature);
++        }
++        let e_lfanew = usize::try_from(read_u32(data, 0x3c, "e_lfanew")?).map_err(|_| {
++            PeError::OutOfBounds {
++                field: "e_lfanew",
++                offset: 0x3c,
++                size: 4,
++            }
++        })?;
++        if read_array::<4>(data, e_lfanew, "PE signature")? != *b"PE\0\0" {
++            return Err(PeError::BadPeSignature);
++        }
++
++        let coff = add_offset(e_lfanew, 4, "COFF header")?;
++        let machine_raw = read_u16(data, coff, "Machine")?;
++        let machine = match machine_raw {
++            0x014c => Machine::I386,
++            0x8664 => Machine::Amd64,
++            other => Machine::Other(other),
++        };
++        let number_of_sections = usize::from(read_u16(
++            data,
++            add_offset(coff, 2, "NumberOfSections")?,
++            "NumberOfSections",
++        )?);
++        if number_of_sections == 0 || number_of_sections > MAX_SECTIONS {
++            return Err(PeError::InvalidSectionCount {
++                count: number_of_sections,
++            });
++        }
++        let timestamp = read_u32(data, add_offset(coff, 4, "TimeDateStamp")?, "TimeDateStamp")?;
++        let size_of_optional_header = usize::from(read_u16(
++            data,
++            add_offset(coff, 16, "SizeOfOptionalHeader")?,
++            "SizeOfOptionalHeader",
++        )?);
++        let characteristics = read_u16(
++            data,
++            add_offset(coff, 18, "Characteristics")?,
++            "Characteristics",
++        )?;
++
++        let optional = add_offset(coff, 20, "optional header")?;
++        let magic = read_u16(data, optional, "OptionalHeader.Magic")?;
++        let (is_64, image_base_offset, directories_offset, directory_count_offset) = match magic {
++            0x010b => (false, 28_usize, 96_usize, 92_usize),
++            0x020b => (true, 24_usize, 112_usize, 108_usize),
++            other => return Err(PeError::BadOptionalMagic { magic: other }),
++        };
++        if (is_64 && machine == Machine::I386) || (!is_64 && machine == Machine::Amd64) {
++            return Err(PeError::BadOptionalMagic { magic });
++        }
++
++        let min_optional_size = directories_offset;
++        if size_of_optional_header < min_optional_size {
++            return Err(PeError::InvalidOptionalHeaderSize {
++                actual: size_of_optional_header,
++                minimum: min_optional_size,
++            });
++        }
++        let optional_field =
++            |offset: usize, field: &'static str| add_offset(optional, offset, field);
++
++        let entry_point = read_u32(
++            data,
++            optional_field(16, "AddressOfEntryPoint")?,
++            "AddressOfEntryPoint",
++        )?;
++        let image_base = if is_64 {
++            read_u64(
++                data,
++                optional_field(image_base_offset, "ImageBase")?,
++                "ImageBase",
++            )?
++        } else {
++            u64::from(read_u32(
++                data,
++                optional_field(image_base_offset, "ImageBase")?,
++                "ImageBase",
++            )?)
++        };
++        let section_alignment = read_u32(
++            data,
++            optional_field(32, "SectionAlignment")?,
++            "SectionAlignment",
++        )?;
++        let file_alignment = read_u32(data, optional_field(36, "FileAlignment")?, "FileAlignment")?;
++        let size_of_image = read_u32(data, optional_field(56, "SizeOfImage")?, "SizeOfImage")?;
++        let size_of_headers =
++            read_u32(data, optional_field(60, "SizeOfHeaders")?, "SizeOfHeaders")?;
++        let checksum = read_u32(data, optional_field(64, "CheckSum")?, "CheckSum")?;
++        let subsystem = read_u16(data, optional_field(68, "Subsystem")?, "Subsystem")?;
++        let dll_characteristics = read_u16(
++            data,
++            optional_field(70, "DllCharacteristics")?,
++            "DllCharacteristics",
++        )?;
++
++        let declared_directories = usize::try_from(read_u32(
++            data,
++            optional_field(directory_count_offset, "NumberOfRvaAndSizes")?,
++            "NumberOfRvaAndSizes",
++        )?)
++        .unwrap_or(usize::MAX);
++        let directory_room = size_of_optional_header.saturating_sub(directories_offset) / 8;
++        let directory_count = declared_directories.min(16).min(directory_room);
++        let mut directories = Vec::with_capacity(directory_count);
++        for index in 0..directory_count {
++            let relative = directories_offset + index * 8;
++            let offset = optional_field(relative, "DataDirectory.RVA")?;
++            let rva = read_u32(data, offset, "DataDirectory.RVA")?;
++            let size = read_u32(
++                data,
++                add_offset(offset, 4, "DataDirectory.Size")?,
++                "DataDirectory.Size",
++            )?;
++            directories.push(DataDirectory { rva, size });
++        }
++
++        let section_table = add_offset(optional, size_of_optional_header, "section table")?;
++        let mut sections = Vec::with_capacity(number_of_sections);
++        for index in 0..number_of_sections {
++            let offset = add_offset(section_table, index * 40, "Section.Name")?;
++            let raw_name = read_array::<8>(data, offset, "Section.Name")?;
++            let field = |relative: usize, name: &'static str| {
++                read_u32(data, add_offset(offset, relative, name)?, name)
++            };
++            sections.push(Section {
++                raw_name,
++                virtual_size: field(8, "Section.VirtualSize")?,
++                virtual_address: field(12, "Section.VirtualAddress")?,
++                size_of_raw_data: field(16, "Section.SizeOfRawData")?,
++                pointer_to_raw_data: field(20, "Section.PointerToRawData")?,
++                characteristics: field(36, "Section.Characteristics")?,
++            });
++        }
++
++        Ok(Self {
++            data,
++            layout,
++            machine,
++            is_64,
++            optional_magic: magic,
++            image_base,
++            entry_point,
++            section_alignment,
++            file_alignment,
++            size_of_image,
++            size_of_headers,
++            checksum,
++            subsystem,
++            dll_characteristics,
++            characteristics,
++            timestamp,
++            sections,
++            directories,
++        })
++    }
++
++    /// The raw bytes the image was parsed from.
++    #[must_use]
++    pub fn bytes(&self) -> &'a [u8] {
++        self.data
++    }
++
++    /// Byte layout used for RVA translation.
++    #[must_use]
++    pub fn layout(&self) -> ImageLayout {
++        self.layout
++    }
++
++    /// Optional-header magic (`0x10b` for PE32 or `0x20b` for PE32+).
++    #[must_use]
++    pub fn optional_magic(&self) -> u16 {
++        self.optional_magic
++    }
++
++    /// The COFF machine type.
++    #[must_use]
++    pub fn machine(&self) -> Machine {
++        self.machine
++    }
++
++    /// Returns `true` for PE32+ images.
++    #[must_use]
++    pub fn is_64_bit(&self) -> bool {
++        self.is_64
++    }
++
++    /// The preferred image base.
++    #[must_use]
++    pub fn image_base(&self) -> u64 {
++        self.image_base
++    }
++
++    /// The entry-point RVA.
++    #[must_use]
++    pub fn entry_point(&self) -> u32 {
++        self.entry_point
++    }
++
++    /// The section alignment.
++    #[must_use]
++    pub fn section_alignment(&self) -> u32 {
++        self.section_alignment
++    }
++
++    /// The file alignment.
++    #[must_use]
++    pub fn file_alignment(&self) -> u32 {
++        self.file_alignment
++    }
++
++    /// The size of the image once mapped.
++    #[must_use]
++    pub fn size_of_image(&self) -> u32 {
++        self.size_of_image
++    }
++
++    /// Size of all headers, including the section table.
++    #[must_use]
++    pub fn size_of_headers(&self) -> u32 {
++        self.size_of_headers
++    }
++
++    /// The PE checksum field (not recomputed).
++    #[must_use]
++    pub fn checksum(&self) -> u32 {
++        self.checksum
++    }
++
++    /// The Windows subsystem value.
++    #[must_use]
++    pub fn subsystem(&self) -> u16 {
++        self.subsystem
++    }
++
++    /// The DLL characteristics flags.
++    #[must_use]
++    pub fn dll_characteristics(&self) -> u16 {
++        self.dll_characteristics
++    }
++
++    /// The COFF characteristics flags.
++    #[must_use]
++    pub fn characteristics(&self) -> u16 {
++        self.characteristics
++    }
++
++    /// The COFF timestamp.
++    #[must_use]
++    pub fn timestamp(&self) -> u32 {
++        self.timestamp
++    }
++
++    /// Returns `true` when the image is a DLL.
++    #[must_use]
++    pub fn is_dll(&self) -> bool {
++        self.characteristics & 0x2000 != 0
++    }
++
++    /// The section headers.
++    #[must_use]
++    pub fn sections(&self) -> &[Section] {
++        &self.sections
++    }
++
++    /// A data directory by index, if declared.
++    #[must_use]
++    pub fn directory(&self, index: usize) -> Option<DataDirectory> {
++        self.directories.get(index).copied()
++    }
++
++    /// The export directory.
++    #[must_use]
++    pub fn export_directory(&self) -> Option<DataDirectory> {
++        self.directory(0).filter(|directory| !directory.is_empty())
++    }
++
++    /// The import directory.
++    #[must_use]
++    pub fn import_directory(&self) -> Option<DataDirectory> {
++        self.directory(1).filter(|directory| !directory.is_empty())
++    }
++
++    /// Returns the section containing `rva`.
++    #[must_use]
++    pub fn section_for_rva(&self, rva: u32) -> Option<&Section> {
++        self.sections
++            .iter()
++            .find(|section| section.contains_rva(rva))
++    }
++
++    /// Translates an RVA to an offset in the borrowed file or loaded image.
++    ///
++    /// Returns `None` for uninitialised file-section tail data or RVAs outside
++    /// the image. The returned offset may still be beyond a truncated input;
++    /// [`PeImage::read_rva`] validates the borrowed range as well.
++    #[must_use]
++    pub fn rva_to_offset(&self, rva: u32) -> Option<usize> {
++        self.rva_range_to_offset(rva, 1).ok()
++    }
++
++    /// Reads a range of RVA-addressed bytes from the backing data.
++    ///
++    /// The complete range must belong to the headers or to one section. In file
++    /// layout it must be file-backed; in loaded layout it must fit the section's
++    /// mapped extent. Ranges never span adjacent sections.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`PeError::OutOfBounds`] when the mapping or borrowed range is
++    /// incomplete, truncated, or overflows.
++    pub fn read_rva(&self, rva: u32, length: usize) -> Result<&'a [u8]> {
++        let offset = self.rva_range_to_offset(rva, length)?;
++        let end = offset.checked_add(length).ok_or(PeError::OutOfBounds {
++            field: "rva range",
++            offset,
++            size: length,
++        })?;
++        self.data.get(offset..end).ok_or(PeError::OutOfBounds {
++            field: "rva range",
++            offset,
++            size: length,
++        })
++    }
++
++    fn rva_range_to_offset(&self, rva: u32, length: usize) -> Result<usize> {
++        let rva_usize = usize::try_from(rva).map_err(|_| PeError::OutOfBounds {
++            field: "rva mapping",
++            offset: usize::MAX,
++            size: length,
++        })?;
++        let header_size = usize::try_from(self.size_of_headers).unwrap_or(usize::MAX);
++        if rva_usize < header_size {
++            if length > header_size - rva_usize {
++                return Err(PeError::OutOfBounds {
++                    field: "header RVA range",
++                    offset: rva_usize,
++                    size: length,
++                });
++            }
++            return Ok(rva_usize);
++        }
++        let section = self.section_for_rva(rva).ok_or(PeError::OutOfBounds {
++            field: "rva mapping",
++            offset: rva_usize,
++            size: length,
++        })?;
++        let delta = rva
++            .checked_sub(section.virtual_address)
++            .ok_or(PeError::OutOfBounds {
++                field: "section RVA",
++                offset: rva_usize,
++                size: length,
++            })?;
++        let delta = usize::try_from(delta).map_err(|_| PeError::OutOfBounds {
++            field: "section RVA",
++            offset: rva_usize,
++            size: length,
++        })?;
++        let available = match self.layout {
++            ImageLayout::File => section.size_of_raw_data,
++            ImageLayout::Loaded => section.virtual_span(),
++        };
++        let available = usize::try_from(available).unwrap_or(usize::MAX);
++        if delta > available || length > available - delta {
++            return Err(PeError::OutOfBounds {
++                field: "section RVA range",
++                offset: rva_usize,
++                size: length,
++            });
++        }
++        match self.layout {
++            ImageLayout::File => {
++                let base = usize::try_from(section.pointer_to_raw_data).map_err(|_| {
++                    PeError::OutOfBounds {
++                        field: "section raw offset",
++                        offset: rva_usize,
++                        size: length,
++                    }
++                })?;
++                base.checked_add(delta).ok_or(PeError::OutOfBounds {
++                    field: "section raw range",
++                    offset: base,
++                    size: length,
++                })
++            }
++            ImageLayout::Loaded => Ok(rva_usize),
++        }
++    }
++
++    /// Decodes the export directory.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`PeError::BadExports`] when the directory is malformed or not
++    /// fully present, or when decoded item/string/allocation budgets are
++    /// exceeded.
++    pub fn exports(&self) -> Result<Vec<Export>> {
++        let Some(directory) = self.export_directory() else {
++            return Ok(Vec::new());
++        };
++        let directory_bytes =
++            self.read_rva(directory.rva, 40)
++                .map_err(|error| PeError::BadExports {
++                    reason: error.to_string(),
++                })?;
++        let base =
++            read_u32(directory_bytes, 16, "Export.Base").map_err(|error| PeError::BadExports {
++                reason: error.to_string(),
++            })?;
++        let number_of_functions = read_u32(directory_bytes, 20, "Export.NumberOfFunctions")
++            .map_err(|error| PeError::BadExports {
++                reason: error.to_string(),
++            })?;
++        let number_of_names =
++            read_u32(directory_bytes, 24, "Export.NumberOfNames").map_err(|error| {
++                PeError::BadExports {
++                    reason: error.to_string(),
++                }
++            })?;
++        let functions_rva =
++            read_u32(directory_bytes, 28, "Export.AddressOfFunctions").map_err(|error| {
++                PeError::BadExports {
++                    reason: error.to_string(),
++                }
++            })?;
++        let names_rva =
++            read_u32(directory_bytes, 32, "Export.AddressOfNames").map_err(|error| {
++                PeError::BadExports {
++                    reason: error.to_string(),
++                }
++            })?;
++        let ordinals_rva =
++            read_u32(directory_bytes, 36, "Export.AddressOfNameOrdinals").map_err(|error| {
++                PeError::BadExports {
++                    reason: error.to_string(),
++                }
++            })?;
++
++        if usize::try_from(number_of_functions).unwrap_or(usize::MAX) > MAX_DECODED_EXPORTS
++            || number_of_names > number_of_functions
++        {
++            return Err(PeError::BadExports {
++                reason: format!(
++                    "implausible export counts: {number_of_names} names, {number_of_functions} functions"
++                ),
++            });
++        }
++        let array_len = |count: u32, width: usize| {
++            usize::try_from(count)
++                .ok()
++                .and_then(|count| count.checked_mul(width))
++                .ok_or_else(|| PeError::BadExports {
++                    reason: "export array length overflow".to_string(),
++                })
++        };
++        let functions = self
++            .read_rva(functions_rva, array_len(number_of_functions, 4)?)
++            .map_err(|error| PeError::BadExports {
++                reason: error.to_string(),
++            })?;
++        let names = self
++            .read_rva(names_rva, array_len(number_of_names, 4)?)
++            .map_err(|error| PeError::BadExports {
++                reason: error.to_string(),
++            })?;
++        let ordinals = self
++            .read_rva(ordinals_rva, array_len(number_of_names, 2)?)
++            .map_err(|error| PeError::BadExports {
++                reason: error.to_string(),
++            })?;
++
++        let function_count =
++            usize::try_from(number_of_functions).map_err(|_| PeError::BadExports {
++                reason: "function count does not fit this host".to_string(),
++            })?;
++        let mut named = Vec::new();
++        named
++            .try_reserve_exact(function_count)
++            .map_err(|error| PeError::BadExports {
++                reason: format!("cannot allocate export name map: {error}"),
++            })?;
++        named.resize(function_count, false);
++        let mut exports = Vec::new();
++        let mut decoded_string_bytes = 0usize;
++        let export_end = u64::from(directory.rva) + u64::from(directory.size);
++        let ordinal_for = |index: usize| -> Result<u32> {
++            let index = u32::try_from(index).map_err(|_| PeError::BadExports {
++                reason: "export ordinal index exceeds 32 bits".to_string(),
++            })?;
++            base.checked_add(index).ok_or_else(|| PeError::BadExports {
++                reason: "export ordinal overflow".to_string(),
++            })
++        };
++        let forwarder_for = |function_rva: u32| -> Result<Option<String>> {
++            if u64::from(function_rva) >= u64::from(directory.rva)
++                && u64::from(function_rva) < export_end
++            {
++                Ok(Some(self.read_c_string(function_rva).map_err(|error| {
++                    PeError::BadExports {
++                        reason: error.to_string(),
++                    }
++                })?))
++            } else {
++                Ok(None)
++            }
++        };
++        for index in 0..number_of_names as usize {
++            let name_rva = u32::from_le_bytes(
++                names
++                    .get(index * 4..index * 4 + 4)
++                    .and_then(|slice| slice.try_into().ok())
++                    .ok_or_else(|| PeError::BadExports {
++                        reason: "truncated name array".to_string(),
++                    })?,
++            );
++            let ordinal_index = u16::from_le_bytes(
++                ordinals
++                    .get(index * 2..index * 2 + 2)
++                    .and_then(|slice| slice.try_into().ok())
++                    .ok_or_else(|| PeError::BadExports {
++                        reason: "truncated ordinal array".to_string(),
++                    })?,
++            ) as usize;
++            if ordinal_index >= number_of_functions as usize {
++                return Err(PeError::BadExports {
++                    reason: format!("name {index} references ordinal {ordinal_index} out of range"),
++                });
++            }
++            let function_rva = u32::from_le_bytes(
++                functions
++                    .get(ordinal_index * 4..ordinal_index * 4 + 4)
++                    .and_then(|slice| slice.try_into().ok())
++                    .ok_or_else(|| PeError::BadExports {
++                        reason: "truncated function array".to_string(),
++                    })?,
++            );
++            let name = self
++                .read_c_string(name_rva)
++                .map_err(|error| PeError::BadExports {
++                    reason: error.to_string(),
++                })?;
++            let forwarder = forwarder_for(function_rva)?;
++            named[ordinal_index] = true;
++            push_export(
++                &mut exports,
++                &mut decoded_string_bytes,
++                Export {
++                    name: Some(name),
++                    ordinal: ordinal_for(ordinal_index)?,
++                    rva: function_rva,
++                    forwarder,
++                },
++            )?;
++        }
++
++        // Include ordinal-only exports (functions whose ordinal has no name).
++        for (ordinal_index, was_named) in named.iter().enumerate() {
++            if *was_named {
++                continue;
++            }
++            let function_rva = u32::from_le_bytes(
++                functions
++                    .get(ordinal_index * 4..ordinal_index * 4 + 4)
++                    .and_then(|slice| slice.try_into().ok())
++                    .ok_or_else(|| PeError::BadExports {
++                        reason: "truncated function array".to_string(),
++                    })?,
++            );
++            if function_rva == 0 {
++                continue;
++            }
++            push_export(
++                &mut exports,
++                &mut decoded_string_bytes,
++                Export {
++                    name: None,
++                    ordinal: ordinal_for(ordinal_index)?,
++                    rva: function_rva,
++                    forwarder: forwarder_for(function_rva)?,
++                },
++            )?;
++        }
++
++        Ok(exports)
++    }
++
++    /// Decodes the import directory (not delay-load imports).
++    ///
++    /// # Errors
++    ///
++    /// Returns [`PeError::BadImports`] when a descriptor or thunk array extends
++    /// outside the backing bytes, a required terminator is missing, or decoded
++    /// item/string/allocation budgets are exceeded.
++    pub fn imports(&self) -> Result<Vec<Import>> {
++        let Some(directory) = self.import_directory() else {
++            return Ok(Vec::new());
++        };
++        let mut imports = Vec::new();
++        let mut decoded_string_bytes = 0usize;
++        let descriptor_size = 20_usize;
++        let max_descriptors = usize::try_from(directory.size / descriptor_size as u32)
++            .unwrap_or(0)
++            .min(MAX_IMPORT_DESCRIPTORS);
++        let mut descriptors_terminated = false;
++        for index in 0..max_descriptors {
++            let descriptor_offset =
++                u32::try_from(index * descriptor_size).map_err(|_| PeError::BadImports {
++                    reason: "descriptor index overflow".to_string(),
++                })?;
++            let descriptor_rva = directory
++                .rva
++                .checked_add(descriptor_offset)
++                .ok_or_else(|| PeError::BadImports {
++                    reason: "descriptor RVA overflow".to_string(),
++                })?;
++            let descriptor = self
++                .read_rva(descriptor_rva, descriptor_size)
++                .map_err(|error| PeError::BadImports {
++                    reason: error.to_string(),
++                })?;
++            let original_first_thunk = read_u32(descriptor, 0, "Import.OriginalFirstThunk")
++                .map_err(|error| PeError::BadImports {
++                    reason: error.to_string(),
++                })?;
++            let name_rva =
++                read_u32(descriptor, 12, "Import.Name").map_err(|error| PeError::BadImports {
++                    reason: error.to_string(),
++                })?;
++            let first_thunk = read_u32(descriptor, 16, "Import.FirstThunk").map_err(|error| {
++                PeError::BadImports {
++                    reason: error.to_string(),
++                }
++            })?;
++            if original_first_thunk == 0 && name_rva == 0 && first_thunk == 0 {
++                descriptors_terminated = true;
++                break;
++            }
++            let dll = self
++                .read_c_string(name_rva)
++                .map_err(|error| PeError::BadImports {
++                    reason: error.to_string(),
++                })?;
++            let thunk_rva = if original_first_thunk != 0 {
++                original_first_thunk
++            } else {
++                first_thunk
++            };
++            let width = if self.is_64 { 8 } else { 4 };
++            let ordinal_flag: u64 = if self.is_64 { 1 << 63 } else { 1 << 31 };
++            let mut terminated = false;
++            for thunk_index in 0..MAX_THUNKS_PER_DESCRIPTOR {
++                let thunk_offset =
++                    u32::try_from(thunk_index * width).map_err(|_| PeError::BadImports {
++                        reason: "thunk index overflow".to_string(),
++                    })?;
++                let entry_rva =
++                    thunk_rva
++                        .checked_add(thunk_offset)
++                        .ok_or_else(|| PeError::BadImports {
++                            reason: "thunk RVA overflow".to_string(),
++                        })?;
++                let entry =
++                    self.read_rva(entry_rva, width)
++                        .map_err(|error| PeError::BadImports {
++                            reason: error.to_string(),
++                        })?;
++                let value = if self.is_64 {
++                    u64::from_le_bytes(entry.try_into().map_err(|_| PeError::BadImports {
++                        reason: "truncated thunk".to_string(),
++                    })?)
++                } else {
++                    u64::from(u32::from_le_bytes(entry.try_into().map_err(|_| {
++                        PeError::BadImports {
++                            reason: "truncated thunk".to_string(),
++                        }
++                    })?))
++                };
++                if value == 0 {
++                    terminated = true;
++                    break;
++                }
++                let iat_rva =
++                    first_thunk
++                        .checked_add(thunk_offset)
++                        .ok_or_else(|| PeError::BadImports {
++                            reason: "IAT RVA overflow".to_string(),
++                        })?;
++                if value & ordinal_flag != 0 {
++                    let ordinal = (value & 0xffff) as u16;
++                    push_import(
++                        &mut imports,
++                        &mut decoded_string_bytes,
++                        Import {
++                            dll: dll.clone(),
++                            name: None,
++                            ordinal: Some(ordinal),
++                            iat_rva,
++                        },
++                    )?;
++                } else {
++                    let hint_name_rva =
++                        u32::try_from(value & 0x7fff_ffff).map_err(|_| PeError::BadImports {
++                            reason: "hint/name RVA exceeds 32 bits".to_string(),
++                        })?;
++                    // The first two bytes are the hint; the name follows.
++                    let name_rva =
++                        hint_name_rva
++                            .checked_add(2)
++                            .ok_or_else(|| PeError::BadImports {
++                                reason: "hint/name string RVA overflow".to_string(),
++                            })?;
++                    let name =
++                        self.read_c_string(name_rva)
++                            .map_err(|error| PeError::BadImports {
++                                reason: error.to_string(),
++                            })?;
++                    push_import(
++                        &mut imports,
++                        &mut decoded_string_bytes,
++                        Import {
++                            dll: dll.clone(),
++                            name: Some(name),
++                            ordinal: None,
++                            iat_rva,
++                        },
++                    )?;
++                }
++            }
++            if !terminated {
++                return Err(PeError::BadImports {
++                    reason: "thunk array is not terminated within 65536 entries".to_string(),
++                });
++            }
++        }
++        if !descriptors_terminated {
++            return Err(PeError::BadImports {
++                reason: "import descriptors are not terminated within the declared directory or 4096 entries"
++                    .to_string(),
++            });
++        }
++        Ok(imports)
++    }
++
++    fn read_c_string(&self, rva: u32) -> Result<String> {
++        const MAX_STRING: usize = 4096;
++        let offset = self.rva_range_to_offset(rva, 1)?;
++        let tail = self.data.get(offset..).ok_or(PeError::OutOfBounds {
++            field: "string RVA",
++            offset,
++            size: 1,
++        })?;
++        let tail = &tail[..tail.len().min(MAX_STRING + 1)];
++        let end = tail
++            .iter()
++            .position(|byte| *byte == 0)
++            .ok_or(PeError::OutOfBounds {
++                field: "unterminated or overlong string",
++                offset,
++                size: MAX_STRING + 1,
++            })?;
++        // Validate that the terminator and every preceding byte belong to the
++        // same header/section range rather than a following section.
++        self.read_rva(rva, end + 1)?;
++        Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
++    }
++}
++
++fn push_export(exports: &mut Vec<Export>, string_bytes: &mut usize, export: Export) -> Result<()> {
++    if exports.len() >= MAX_DECODED_EXPORTS {
++        return Err(PeError::BadExports {
++            reason: format!("decoded export budget of {MAX_DECODED_EXPORTS} entries exceeded"),
++        });
++    }
++    let additional = export.name.as_ref().map_or(0, String::len)
++        + export.forwarder.as_ref().map_or(0, String::len);
++    let total = string_bytes
++        .checked_add(additional)
++        .ok_or_else(|| PeError::BadExports {
++            reason: "decoded export string budget overflow".to_string(),
++        })?;
++    if total > MAX_DECODED_STRING_BYTES {
++        return Err(PeError::BadExports {
++            reason: format!(
++                "decoded export string budget of {MAX_DECODED_STRING_BYTES} bytes exceeded"
++            ),
++        });
++    }
++    exports
++        .try_reserve(1)
++        .map_err(|error| PeError::BadExports {
++            reason: format!("cannot grow export list: {error}"),
++        })?;
++    exports.push(export);
++    *string_bytes = total;
++    Ok(())
++}
++
++fn push_import(imports: &mut Vec<Import>, string_bytes: &mut usize, import: Import) -> Result<()> {
++    if imports.len() >= MAX_DECODED_IMPORTS {
++        return Err(PeError::BadImports {
++            reason: format!("decoded import budget of {MAX_DECODED_IMPORTS} entries exceeded"),
++        });
++    }
++    let additional = import.dll.len() + import.name.as_ref().map_or(0, String::len);
++    let total = string_bytes
++        .checked_add(additional)
++        .ok_or_else(|| PeError::BadImports {
++            reason: "decoded import string budget overflow".to_string(),
++        })?;
++    if total > MAX_DECODED_STRING_BYTES {
++        return Err(PeError::BadImports {
++            reason: format!(
++                "decoded import string budget of {MAX_DECODED_STRING_BYTES} bytes exceeded"
++            ),
++        });
++    }
++    imports
++        .try_reserve(1)
++        .map_err(|error| PeError::BadImports {
++            reason: format!("cannot grow import list: {error}"),
++        })?;
++    imports.push(import);
++    *string_bytes = total;
++    Ok(())
++}
++
++fn add_offset(base: usize, delta: usize, field: &'static str) -> Result<usize> {
++    base.checked_add(delta).ok_or(PeError::OutOfBounds {
++        field,
++        offset: base,
++        size: delta,
++    })
++}
++
++fn read_array<const N: usize>(data: &[u8], offset: usize, field: &'static str) -> Result<[u8; N]> {
++    let end = offset.checked_add(N).ok_or(PeError::OutOfBounds {
++        field,
++        offset,
++        size: N,
++    })?;
++    let bytes = data.get(offset..end).ok_or(PeError::OutOfBounds {
++        field,
++        offset,
++        size: N,
++    })?;
++    bytes.try_into().map_err(|_| PeError::OutOfBounds {
++        field,
++        offset,
++        size: N,
++    })
++}
++
++fn read_u16(data: &[u8], offset: usize, field: &'static str) -> Result<u16> {
++    Ok(u16::from_le_bytes(read_array::<2>(data, offset, field)?))
++}
++
++fn read_u32(data: &[u8], offset: usize, field: &'static str) -> Result<u32> {
++    Ok(u32::from_le_bytes(read_array::<4>(data, offset, field)?))
++}
++
++fn read_u64(data: &[u8], offset: usize, field: &'static str) -> Result<u64> {
++    Ok(u64::from_le_bytes(read_array::<8>(data, offset, field)?))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/memdiver-image/src/tests.rs b/crates/memdiver-image/src/tests.rs
+new file mode 100644
+index 0000000..6788e32
+--- /dev/null
++++ b/crates/memdiver-image/src/tests.rs
+@@ -0,0 +1,515 @@
++//! Tests for PE parsing, using a deterministic synthetic image and optional
++//! real game executables when they are available on the host.
++
++use super::*;
++
++const HEADERS_SIZE: usize = 0x400;
++const TEXT_RAW: usize = 0x400;
++const RDATA_RAW: usize = 0x600;
++const RDATA_RVA: usize = 0x2000;
++const FILE_SIZE: usize = 0xA00;
++
++fn write_u16(data: &mut [u8], offset: usize, value: u16) {
++    data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
++}
++
++fn write_u32(data: &mut [u8], offset: usize, value: u32) {
++    data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
++}
++
++fn write_u64(data: &mut [u8], offset: usize, value: u64) {
++    data[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
++}
++
++fn write_str(data: &mut [u8], offset: usize, value: &str) {
++    data[offset..offset + value.len()].copy_from_slice(value.as_bytes());
++}
++
++/// File offset of an RVA inside `.rdata`.
++fn rdata_file(rva: usize) -> usize {
++    RDATA_RAW + (rva - RDATA_RVA)
++}
++
++/// Builds a minimal but complete PE32 or PE32+ image with exports and imports.
++fn fixture(is_64: bool) -> Vec<u8> {
++    let mut data = vec![0_u8; FILE_SIZE];
++    data[0..2].copy_from_slice(b"MZ");
++    write_u32(&mut data, 0x3c, 0x80);
++    data[0x80..0x84].copy_from_slice(b"PE\0\0");
++
++    let coff = 0x84;
++    write_u16(&mut data, coff, if is_64 { 0x8664 } else { 0x014c });
++    write_u16(&mut data, coff + 2, 2); // two sections
++    write_u32(&mut data, coff + 4, 0x5f00_0000);
++    write_u16(&mut data, coff + 16, if is_64 { 0xF0 } else { 0xE0 });
++    write_u16(&mut data, coff + 18, 0x22); // executable image, large address aware
++
++    let optional = coff + 20;
++    write_u16(&mut data, optional, if is_64 { 0x020b } else { 0x010b });
++    write_u32(&mut data, optional + 16, 0x1000); // entry point
++    if is_64 {
++        write_u64(&mut data, optional + 24, 0x1_4000_0000);
++    } else {
++        write_u32(&mut data, optional + 28, 0x0040_0000);
++    }
++    write_u32(&mut data, optional + 32, 0x1000);
++    write_u32(&mut data, optional + 36, 0x200);
++    write_u32(&mut data, optional + 56, 0x3000);
++    write_u32(&mut data, optional + 60, HEADERS_SIZE as u32);
++    write_u16(&mut data, optional + 68, 2); // GUI subsystem
++    let (count_offset, directory_offset) = if is_64 { (108, 112) } else { (92, 96) };
++    write_u32(&mut data, optional + count_offset, 16);
++    write_u32(&mut data, optional + directory_offset, 0x2000); // exports
++    write_u32(&mut data, optional + directory_offset + 4, 0x100);
++    write_u32(&mut data, optional + directory_offset + 8, 0x2200); // imports
++    write_u32(&mut data, optional + directory_offset + 12, 0x28);
++
++    let sections = optional + if is_64 { 0xF0 } else { 0xE0 };
++    data[sections..sections + 8].copy_from_slice(b".text\0\0\0");
++    write_u32(&mut data, sections + 8, 0x200);
++    write_u32(&mut data, sections + 12, 0x1000);
++    write_u32(&mut data, sections + 16, 0x200);
++    write_u32(&mut data, sections + 20, TEXT_RAW as u32);
++    write_u32(&mut data, sections + 36, 0x6000_0020);
++
++    data[sections + 40..sections + 48].copy_from_slice(b".rdata\0\0");
++    write_u32(&mut data, sections + 40 + 8, 0x400);
++    write_u32(&mut data, sections + 40 + 12, 0x2000);
++    write_u32(&mut data, sections + 40 + 16, 0x400);
++    write_u32(&mut data, sections + 40 + 20, RDATA_RAW as u32);
++    write_u32(&mut data, sections + 40 + 36, 0x4000_0040);
++
++    // Export directory at RVA 0x2000.
++    let export_dir = rdata_file(0x2000);
++    write_u32(&mut data, export_dir + 12, 0x2060); // DLL name
++    write_u32(&mut data, export_dir + 16, 1); // ordinal base
++    write_u32(&mut data, export_dir + 20, 3); // number of functions
++    write_u32(&mut data, export_dir + 24, 1); // number of names
++    write_u32(&mut data, export_dir + 28, 0x2030); // functions
++    write_u32(&mut data, export_dir + 32, 0x2040); // names
++    write_u32(&mut data, export_dir + 36, 0x2048); // ordinals
++    write_u32(&mut data, rdata_file(0x2030), 0x1000);
++    write_u32(&mut data, rdata_file(0x2034), 0x1010);
++    write_u32(&mut data, rdata_file(0x2038), 0x20A0); // forwarded
++    write_u32(&mut data, rdata_file(0x2040), 0x2080); // name RVA
++    write_u16(&mut data, rdata_file(0x2048), 0); // name ordinal index
++    write_str(&mut data, rdata_file(0x2060), "senloom-fixture.dll\0");
++    write_str(&mut data, rdata_file(0x2080), "DirectInput8Create\0");
++    write_str(&mut data, rdata_file(0x20A0), "DINPUT8.Forwarded\0");
++
++    // Import directory at RVA 0x2200 (descriptor plus null terminator).
++    let imports = rdata_file(0x2200);
++    write_u32(&mut data, imports, 0x2260); // OriginalFirstThunk
++    write_u32(&mut data, imports + 12, 0x2240); // DLL name
++    write_u32(&mut data, imports + 16, 0x2270); // FirstThunk (IAT)
++    write_str(&mut data, rdata_file(0x2240), "dinput8.dll\0");
++    if is_64 {
++        write_u64(&mut data, rdata_file(0x2260), 0x22C0);
++    } else {
++        write_u32(&mut data, rdata_file(0x2260), 0x22C0);
++    }
++    write_u16(&mut data, rdata_file(0x22C0), 0); // hint
++    write_str(&mut data, rdata_file(0x22C2), "DirectInput8Create\0");
++
++    data
++}
++
++#[test]
++fn parses_pe32_and_pe32_plus_headers() {
++    for is_64 in [false, true] {
++        let data = fixture(is_64);
++        let image = PeImage::parse(&data).unwrap();
++        assert_eq!(image.is_64_bit(), is_64);
++        assert_eq!(
++            image.machine(),
++            if is_64 { Machine::Amd64 } else { Machine::I386 }
++        );
++        assert_eq!(
++            image.image_base(),
++            if is_64 { 0x1_4000_0000 } else { 0x0040_0000 }
++        );
++        assert_eq!(image.entry_point(), 0x1000);
++        assert_eq!(image.size_of_image(), 0x3000);
++        assert_eq!(image.size_of_headers(), 0x400);
++        assert_eq!(image.sections().len(), 2);
++        assert_eq!(image.sections()[0].name(), ".text");
++        assert!(image.sections()[0].is_executable());
++        assert!(!image.sections()[1].is_executable());
++        assert!(!image.is_dll());
++        assert_eq!(image.subsystem(), 2);
++    }
++}
++
++#[test]
++fn translates_rvas_and_sections() {
++    let data = fixture(true);
++    let image = PeImage::parse(&data).unwrap();
++    assert_eq!(image.rva_to_offset(0), Some(0));
++    assert_eq!(image.rva_to_offset(0x1000), Some(TEXT_RAW));
++    assert_eq!(image.rva_to_offset(0x1010), Some(TEXT_RAW + 0x10));
++    assert_eq!(image.rva_to_offset(0x2000), Some(RDATA_RAW));
++    assert_eq!(image.rva_to_offset(0x1500), None);
++    assert_eq!(image.rva_to_offset(0x9000), None);
++    assert_eq!(
++        image.section_for_rva(0x2050).map(Section::name),
++        Some(".rdata".into())
++    );
++    assert!(image.read_rva(0x2010, 4).is_ok());
++    assert!(image.read_rva(0x2FFC, 8).is_err());
++}
++
++#[test]
++fn decodes_named_ordinal_and_forwarded_exports() {
++    let data = fixture(false);
++    let image = PeImage::parse(&data).unwrap();
++    let exports = image.exports().unwrap();
++    assert_eq!(exports.len(), 3);
++
++    assert_eq!(exports[0].name.as_deref(), Some("DirectInput8Create"));
++    assert_eq!(exports[0].ordinal, 1);
++    assert_eq!(exports[0].rva, 0x1000);
++    assert!(exports[0].forwarder.is_none());
++
++    assert_eq!(exports[1].name, None);
++    assert_eq!(exports[1].ordinal, 2);
++    assert_eq!(exports[1].rva, 0x1010);
++
++    assert_eq!(exports[2].name, None);
++    assert_eq!(exports[2].ordinal, 3);
++    assert_eq!(exports[2].forwarder.as_deref(), Some("DINPUT8.Forwarded"));
++}
++
++#[test]
++fn decodes_imports_for_both_widths() {
++    for is_64 in [false, true] {
++        let data = fixture(is_64);
++        let image = PeImage::parse(&data).unwrap();
++        let imports = image.imports().unwrap();
++        assert_eq!(imports.len(), 1);
++        assert_eq!(imports[0].dll, "dinput8.dll");
++        assert_eq!(imports[0].name.as_deref(), Some("DirectInput8Create"));
++        assert_eq!(imports[0].ordinal, None);
++        assert_eq!(imports[0].iat_rva, 0x2270);
++    }
++}
++
++#[test]
++fn rejects_corrupt_headers() {
++    let mut data = fixture(true);
++    data[0] = b'X';
++    assert_eq!(PeImage::parse(&data).unwrap_err(), PeError::BadDosSignature);
++
++    let mut data = fixture(true);
++    data[0x80] = b'X';
++    assert_eq!(PeImage::parse(&data).unwrap_err(), PeError::BadPeSignature);
++
++    let mut data = fixture(true);
++    write_u16(&mut data, 0x84 + 20, 0x9999);
++    assert!(matches!(
++        PeImage::parse(&data),
++        Err(PeError::BadOptionalMagic { magic: 0x9999 })
++    ));
++
++    let mut data = fixture(true);
++    write_u16(&mut data, 0x84 + 2, 1000);
++    assert!(matches!(
++        PeImage::parse(&data),
++        Err(PeError::InvalidSectionCount { .. })
++    ));
++
++    let mut data = fixture(true);
++    write_u16(&mut data, 0x84 + 16, 8);
++    assert!(matches!(
++        PeImage::parse(&data),
++        Err(PeError::InvalidOptionalHeaderSize { .. })
++    ));
++}
++
++#[test]
++fn never_panics_on_truncated_input() {
++    for is_64 in [false, true] {
++        let data = fixture(is_64);
++        for length in 0..data.len() {
++            let _ = PeImage::parse(&data[..length]);
++        }
++    }
++}
++
++#[test]
++fn rejects_bad_export_tables_without_panicking() {
++    let mut data = fixture(true);
++    // Point the function array outside the image.
++    write_u32(&mut data, rdata_file(0x2000) + 28, 0xF000);
++    let image = PeImage::parse(&data).unwrap();
++    assert!(matches!(image.exports(), Err(PeError::BadExports { .. })));
++
++    let mut data = fixture(true);
++    write_u32(&mut data, rdata_file(0x2000) + 24, 0xFFFF_FFFF);
++    let image = PeImage::parse(&data).unwrap();
++    assert!(image.exports().is_err());
++}
++
++/// Reads a real PE executable when the developer provides one, so the parser
++/// is exercised against production binaries in addition to the fixture.
++#[test]
++fn parses_real_pe_executable_when_available() {
++    let Ok(path) = std::env::var("MEMDIVER_TEST_PE") else {
++        return;
++    };
++    let data = std::fs::read(&path).unwrap();
++    let image = PeImage::parse(&data).unwrap();
++    assert!(image.size_of_image() > 0);
++    assert!(!image.sections().is_empty());
++    let imports = image.imports().unwrap();
++    assert!(!imports.is_empty());
++    for export in image.exports().unwrap() {
++        assert!(!export.name.as_deref().unwrap_or_default().is_empty() || export.ordinal > 0);
++    }
++}
++
++fn loaded_fixture(is_64: bool) -> Vec<u8> {
++    let file = fixture(is_64);
++    let image = PeImage::parse(&file).expect("file fixture");
++    let mut loaded = vec![0; image.size_of_image() as usize];
++    let headers = image.size_of_headers() as usize;
++    loaded[..headers].copy_from_slice(&file[..headers]);
++    for section in image.sections() {
++        let raw = section.pointer_to_raw_data as usize;
++        let size = section.size_of_raw_data as usize;
++        let rva = section.virtual_address as usize;
++        loaded[rva..rva + size].copy_from_slice(&file[raw..raw + size]);
++    }
++    loaded
++}
++
++#[test]
++fn loaded_layout_translates_and_decodes_rvas() {
++    for is_64 in [false, true] {
++        let loaded = loaded_fixture(is_64);
++        let image = PeImage::parse_with_layout(&loaded, ImageLayout::Loaded).expect("loaded image");
++        assert_eq!(image.layout(), ImageLayout::Loaded);
++        assert_eq!(image.optional_magic(), if is_64 { 0x20b } else { 0x10b });
++        assert_eq!(image.rva_to_offset(0x2000), Some(0x2000));
++        assert_eq!(image.read_rva(0x2010, 4).expect("loaded bytes").len(), 4);
++        assert_eq!(image.exports().expect("loaded exports").len(), 3);
++        let imports = image.imports().expect("loaded imports");
++        assert_eq!(imports.len(), 1);
++        assert_eq!(imports[0].iat_rva, 0x2270);
++    }
++}
++
++#[test]
++fn decodes_imports_by_ordinal() {
++    let mut data = fixture(false);
++    write_u32(&mut data, rdata_file(0x2260), 0x8000_0007);
++    let image = PeImage::parse(&data).expect("image");
++    let imports = image.imports().expect("ordinal import");
++    assert_eq!(imports.len(), 1);
++    assert_eq!(imports[0].name, None);
++    assert_eq!(imports[0].ordinal, Some(7));
++    assert_eq!(imports[0].iat_rva, 0x2270);
++}
++
++#[test]
++fn section_raw_loaded_and_scan_helpers_match_consumers() {
++    let data = fixture(false);
++    let image = PeImage::parse(&data).expect("image");
++    let text = &image.sections()[0];
++    assert_eq!(text.loaded_size(), 0x200);
++    assert_eq!(text.scan_len(), 0x200);
++    assert_eq!(text.raw_bytes(&data).expect("raw text").len(), 0x200);
++    assert!(text.is_executable());
++    assert!(!text.is_writable_data());
++
++    let mut data_section = text.clone();
++    data_section.virtual_size = 0x100;
++    data_section.size_of_raw_data = 0x180;
++    data_section.characteristics = 0xC000_0040;
++    assert_eq!(data_section.loaded_size(), 0x180);
++    assert_eq!(data_section.scan_len(), 0x100);
++    assert!(data_section.is_writable_data());
++    data_section.virtual_size = 0;
++    assert_eq!(data_section.scan_len(), 0x180);
++    assert_eq!(
++        data_section
++            .raw_bytes(&data[..0x410])
++            .expect("clamped")
++            .len(),
++        0x10
++    );
++}
++
++#[test]
++fn ranges_cannot_cross_section_or_raw_data_boundaries() {
++    for layout in [ImageLayout::File, ImageLayout::Loaded] {
++        let bytes = match layout {
++            ImageLayout::File => fixture(false),
++            ImageLayout::Loaded => loaded_fixture(false),
++        };
++        let image = PeImage::parse_with_layout(&bytes, layout).expect("image");
++        assert!(image.read_rva(0x11F8, 16).is_err());
++        assert!(image.read_rva(0x23F8, 16).is_err());
++        assert!(image.read_rva(0x3FFC, 8).is_err());
++    }
++}
++
++#[test]
++fn directories_are_bounded_by_the_optional_header() {
++    let mut data = fixture(true);
++    let optional = 0x98;
++    let old_table = optional + 0xF0;
++    let new_table = optional + 112;
++    write_u16(&mut data, 0x84 + 16, 112);
++    let (left, right) = data.split_at_mut(old_table);
++    right[..80].copy_from_slice(&left[new_table..new_table + 80]);
++    let image = PeImage::parse(&data).expect("short optional header");
++    assert_eq!(image.sections().len(), 2);
++    assert_eq!(image.directory(0), None);
++}
++
++#[test]
++fn rejects_zero_sections_and_hostile_rvas() {
++    let mut data = fixture(false);
++    write_u16(&mut data, 0x84 + 2, 0);
++    assert!(matches!(
++        PeImage::parse(&data),
++        Err(PeError::InvalidSectionCount { count: 0 })
++    ));
++
++    let mut data = fixture(false);
++    write_u32(&mut data, 0x3c, u32::MAX);
++    assert!(PeImage::parse(&data).is_err());
++
++    let mut data = fixture(false);
++    write_u32(&mut data, rdata_file(0x2200), u32::MAX - 8);
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(image.imports().is_err());
++
++    let mut data = fixture(false);
++    write_u32(&mut data, rdata_file(0x2000) + 16, u32::MAX);
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(image.exports().is_err());
++}
++
++#[test]
++fn deterministic_hostile_mutations_never_panic() {
++    let mut state = 0xC001_D00Du32;
++    for case in 0..128 {
++        let mut data = fixture(case % 2 == 0);
++        for _ in 0..12 {
++            state ^= state << 13;
++            state ^= state >> 17;
++            state ^= state << 5;
++            let index = state as usize % data.len();
++            data[index] = (state >> 24) as u8;
++        }
++        if let Ok(image) = PeImage::parse(&data) {
++            let _ = image.exports();
++            let _ = image.imports();
++        }
++    }
++}
++
++#[test]
++fn exposes_all_header_metadata_and_directory_state() {
++    let data = fixture(true);
++    let image = PeImage::parse(&data).expect("image");
++    assert_eq!(image.bytes(), data);
++    assert_eq!(image.machine().raw(), 0x8664);
++    assert_eq!(image.machine().to_string(), "amd64");
++    assert_eq!(Machine::Other(0xAA64).raw(), 0xAA64);
++    assert_eq!(Machine::Other(0xAA64).to_string(), "machine(0xaa64)");
++    assert_eq!(image.timestamp(), 0x5F00_0000);
++    assert_eq!(image.characteristics(), 0x22);
++    assert_eq!(image.section_alignment(), 0x1000);
++    assert_eq!(image.file_alignment(), 0x200);
++    assert_eq!(image.checksum(), 0);
++    assert_eq!(image.dll_characteristics(), 0);
++    assert!(!image.is_dll());
++    assert_eq!(image.export_directory().expect("exports").rva, 0x2000);
++    assert_eq!(image.import_directory().expect("imports").rva, 0x2200);
++    assert!(
++        image
++            .export_directory()
++            .is_some_and(|directory| !directory.is_empty())
++    );
++    assert!(DataDirectory { rva: 0, size: 4 }.is_empty());
++    assert_eq!(image.directory(15), Some(DataDirectory { rva: 0, size: 0 }));
++    assert_eq!(image.directory(16), None);
++}
++
++#[test]
++fn unterminated_import_descriptors_are_an_error() {
++    let mut data = fixture(false);
++    let optional = 0x98;
++    write_u32(&mut data, optional + 96 + 12, 20);
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(matches!(image.imports(), Err(PeError::BadImports { .. })));
++}
++
++#[test]
++fn excessive_repeated_import_descriptors_are_fail_closed() {
++    let mut data = fixture(false);
++    let optional = 0x98;
++    let sections = optional + 0xE0 + 40;
++    let raw_size = 0x17000usize;
++    data.resize(RDATA_RAW + raw_size, 0);
++    write_u32(&mut data, sections + 8, raw_size as u32);
++    write_u32(&mut data, sections + 16, raw_size as u32);
++    write_u32(
++        &mut data,
++        optional + 96 + 12,
++        ((MAX_IMPORT_DESCRIPTORS + 1) * 20) as u32,
++    );
++    write_str(&mut data, rdata_file(0x18000), "budget.dll\0");
++    for index in 0..=MAX_IMPORT_DESCRIPTORS {
++        let descriptor = rdata_file(0x2200 + index * 20);
++        write_u32(&mut data, descriptor, 0x18020);
++        write_u32(&mut data, descriptor + 12, 0x18000);
++        write_u32(&mut data, descriptor + 16, 0x18020);
++    }
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(matches!(image.imports(), Err(PeError::BadImports { .. })));
++}
++
++#[test]
++fn decoded_export_string_budget_rejects_repeated_names() {
++    let mut exports = Vec::new();
++    let mut string_bytes = 0;
++    let export = Export {
++        name: Some("x".repeat(4096)),
++        ordinal: 1,
++        rva: 0x1000,
++        forwarder: None,
++    };
++    let mut error = None;
++    for _ in 0..=(MAX_DECODED_STRING_BYTES / 4096) {
++        if let Err(source) = push_export(&mut exports, &mut string_bytes, export.clone()) {
++            error = Some(source);
++            break;
++        }
++    }
++    assert!(matches!(error, Some(PeError::BadExports { .. })));
++    assert!(exports.len() <= MAX_DECODED_STRING_BYTES / 4096);
++    assert!(string_bytes <= MAX_DECODED_STRING_BYTES);
++}
++
++#[test]
++fn decoded_import_item_budget_rejects_repeated_thunks() {
++    let mut imports = Vec::new();
++    let mut string_bytes = 0;
++    let import = Import {
++        dll: String::new(),
++        name: None,
++        ordinal: Some(7),
++        iat_rva: 0x2000,
++    };
++    for _ in 0..MAX_DECODED_IMPORTS {
++        push_import(&mut imports, &mut string_bytes, import.clone()).expect("within budget");
++    }
++    assert!(matches!(
++        push_import(&mut imports, &mut string_bytes, import),
++        Err(PeError::BadImports { .. })
++    ));
++    assert_eq!(imports.len(), MAX_DECODED_IMPORTS);
++}
+diff --git a/crates/memdiver/Cargo.toml b/crates/memdiver/Cargo.toml
+index fe16a56..b6372ca 100644
+--- a/crates/memdiver/Cargo.toml
++++ b/crates/memdiver/Cargo.toml
+@@ -13,6 +13,7 @@ readme = "../../README.md"
+ 
+ [dependencies]
+ memdiver-core.workspace = true
++memdiver-image.workspace = true
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/memdiver/src/lib.rs b/crates/memdiver/src/lib.rs
+index 7261eee..e6b1cf3 100644
+--- a/crates/memdiver/src/lib.rs
++++ b/crates/memdiver/src/lib.rs
+@@ -70,14 +70,16 @@
+ //!
+ //! * `memdiver` — this façade and user-facing documentation.
+ //! * `memdiver-core` — platform-independent safe API.
+-//! * `memdiver-sys` — audited operating-system bindings (the only crate with
+-//!   `unsafe` code).
++//! * `memdiver-image` — borrowed PE32/PE32+ file and loaded-image parsing.
++//! * `memdiver-sys` — audited operating-system bindings and `unsafe` code.
+ //!
+ //! [`Process`]: crate::Process
+ 
+ #![deny(missing_docs)]
+ #![forbid(unsafe_code)]
+ 
++pub use memdiver_image as image;
++
+ pub use memdiver_core::{
+     Address, Error, Export, FindError, Module, ModuleMap, OsError, OsErrorKind, Pattern,
+     PointerWidth, Process, ProcessAccess, ProcessInfo, Protection, Region, RegionKind, RegionMap,
+diff --git a/reports/md-p2-image/parity.md b/reports/md-p2-image/parity.md
+new file mode 100644
+index 0000000..041defc
+--- /dev/null
++++ b/reports/md-p2-image/parity.md
+@@ -0,0 +1,26 @@
++# P2 image parser parity map
++
++Sources read completely: SenLoom `senloom-pe/src/{lib.rs,tests.rs}` and its Cargo manifest; Grimoire `grimoire-core/src/pe.rs`; Runeforge `runeforge-core/src/detect.rs`; existing memdiver PE/ELF export implementation and tests.
++
++| Source item | memdiver-image / core disposition |
++|---|---|
++| SenLoom borrowed `PeImage<'a>` and header fields | `memdiver_image::PeImage<'a>` with `#![forbid(unsafe_code)]` |
++| PE32/PE32+, machine, image base, alignments, timestamps, characteristics | Same public accessors; no game policy |
++| Sections, names, virtual spans, executable/writable/code flags | Same API plus Grimoire/Runeforge helpers |
++| Data directories and export/import directory lookup | Same API; declared count is additionally bounded by optional-header room |
++| File RVA -> offset and `read_rva` | `ImageLayout::File`; ranges must remain file-backed within one header/section range |
++| Copied loaded-image support claimed by SenLoom docs | Made explicit and functional with `ImageLayout::Loaded`; loaded RVAs map directly and remain bounds checked |
++| Named, ordinal-only and forwarded exports | Same `Export` model and lazy `exports()` decoding; checked counts, ordinal arithmetic and table ranges |
++| Named and ordinal imports, IAT RVAs, PE32/PE32+ thunk widths | Same `Import` model and lazy `imports()` decoding; all descriptor/thunk arithmetic checked; explicit descriptor/thunk termination and global decoded-item/string/allocation budgets prevent amplification |
++| SenLoom `PeError` variants and result alias | Ported without the SenLoom core-error conversion; parser errors remain typed sources in core |
++| Grimoire `raw_bytes`, `loaded_size`, `is_writable_data` | `Section::{raw_bytes,loaded_size,is_writable_data}` |
++| Grimoire header/section/range mapping and loaded extent lookup | `PeImage` header mapping, loaded `section_for_rva`, checked `read_rva` |
++| Grimoire PE32-only optional magic restriction | Generalized to the owner-selected SenLoom PE32 + PE32+ parser |
++| Runeforge `pe_sections` | `PeImage::parse` + `sections()`; zero/truncated/hostile headers return `PeError` |
++| Runeforge `PeSection::scan_len` | `Section::scan_len`, preserving virtual-size-zero behavior |
++| Runeforge build banner scanning and supported build tables | Intentionally stay in Runeforge as WoW policy |
++| Existing goblin PE export parsing | Replaced by `memdiver-image`; forwarders/ordinal-only exports skipped, live-base rebase and bounds retained |
++| Existing goblin ELF export parsing/version preference | Unchanged; goblin retains only ELF features |
++| Existing bounded module-file and Windows `SizeOfImage` checks | Unchanged |
++
++Tests: port every SenLoom synthetic test, including all truncation lengths, malformed export tables and optional real-game test (environment-dependent, not ignored). Add loaded-layout exports/imports/RVA tests, ordinal imports, Grimoire raw/loaded/writable cases, Runeforge PE32+ and `scan_len` cases, optional-header directory truncation, and deterministic hostile/truncated inputs. Existing memdiver PE export tests and real Linux/Windows module export integration tests remain in force.
+diff --git a/reports/md-p2-image/verification.txt b/reports/md-p2-image/verification.txt
+new file mode 100644
+index 0000000..6d345ce
+--- /dev/null
++++ b/reports/md-p2-image/verification.txt
+@@ -0,0 +1,1223 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.39s
++cargo test --workspace --all-targets --all-features
++   Compiling memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
++     Running unittests src/lib.rs (target/debug/build/memdiver/f1cd33c09202776f/out/memdiver-f1cd33c09202776f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/debug/build/memdiver/ff4de29699e99f6f/out/inspect-ff4de29699e99f6f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/debug/build/memdiver/cb61e541ad3cf316/out/read_self-cb61e541ad3cf316)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-core/9e9c5a683f9292da/out/memdiver_core-9e9c5a683f9292da)
++
++running 72 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::formats_as_hex ... ok
++test address::tests::converts_from_numeric_types ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::validates_address_ranges ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test process::tests::access_levels_report_writability ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-image/b10b633165dd3e1e/out/memdiver_image-b10b633165dd3e1e)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/debug/build/memdiver-integration-tests/8ac8336910150cac/out/memdiver_fixture-8ac8336910150cac)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/debug/build/memdiver-integration-tests/49af8ba92e0482b5/out/lifecycle-49af8ba92e0482b5)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/navigation.rs (target/debug/build/memdiver-integration-tests/fe54a586c24e3364/out/navigation-fe54a586c24e3364)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test long_strings_span_read_chunks ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test pointer_chain_overflow_is_reported ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/debug/build/memdiver-integration-tests/85971e4096f3711a/out/process_selection-85971e4096f3711a)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/debug/build/memdiver-integration-tests/8ab65e6b75ee36a8/out/queries-8ab65e6b75ee36a8)
++
++running 6 tests
++test changing_protection_is_unsupported_on_linux ... ok
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test empty_protection_ranges_are_rejected ... ok
++test snapshot_maps_match_the_vectors ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/debug/build/memdiver-integration-tests/c8471c30c399ec2c/out/read_write-c8471c30c399ec2c)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test typed_values_round_trip_through_the_target ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test reads_entire_buffer_two_ways ... ok
++test read_only_batch_writes_are_rejected ... ok
++test works_concurrently_from_multiple_threads ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/debug/build/memdiver-integration-tests/053d93a5050b66ef/out/scanning-053d93a5050b66ef)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test module_at_reports_module_bounds ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test alignment_and_result_limit_are_applied ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/system.rs (target/debug/build/memdiver-integration-tests/348e3e4b436f7513/out/system-348e3e4b436f7513)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/debug/build/memdiver-integration-tests/c89c36d6f14be8dd/out/write_code-c89c36d6f14be8dd)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/debug/build/memdiver-sys/eeea3a9973cbaa6c/out/memdiver_sys-eeea3a9973cbaa6c)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test tests::protection_flags_are_queryable ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.09s; merged doctests compilation took 0.09s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 48) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 620) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++all doctests ran in 0.13s; merged doctests compilation took 0.11s
++   Doc-tests memdiver_image
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++ Documenting memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++ Documenting memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s
++   Generated /home/user/repos/memdiver/target/doc/memdiver/index.html and 4 other files
++cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
++cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
++cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.28s
++cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++    Checking memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++    Checking memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++    Checking memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++    Checking memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
++WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++   Compiling memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/3eeb37020ed3042b/out/memdiver-3eeb37020ed3042b.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/b3da26580551eb5e/out/inspect-b3da26580551eb5e.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver/1c0cf805af8fd928/out/read_self-1c0cf805af8fd928.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-core/a9dfbd2bbb918475/out/memdiver_core-a9dfbd2bbb918475.exe)
++
++running 73 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-image/deb55752202d9988/out/memdiver_image-deb55752202d9988.exe)
++
++running 20 tests
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::decodes_imports_by_ordinal ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/563332b98dec780a/out/memdiver_fixture-563332b98dec780a.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/312897713c528374/out/lifecycle-312897713c528374.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test opening_an_exited_process_is_rejected ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++     Running tests/navigation.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/265b966b2c42dbc2/out/navigation-265b966b2c42dbc2.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test long_strings_span_read_chunks ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/process_selection.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/025377a4426e89d6/out/process_selection-025377a4426e89d6.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test read_only_open_still_exposes_identity ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/9e11be8da12b7a86/out/queries-9e11be8da12b7a86.exe)
++
++running 5 tests
++test empty_protection_ranges_are_rejected ... ok
++test modules_include_the_fixture_executable ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test snapshot_maps_match_the_vectors ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/read_write.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/57f5736234d53ac0/out/read_write-57f5736234d53ac0.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test read_only_batch_writes_are_rejected ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reads_entire_buffer_two_ways ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test typed_values_round_trip_through_the_target ... ok
++test works_concurrently_from_multiple_threads ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test writes_are_visible_to_the_target_process ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running tests/scanning.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/788d7499dfb6fc5b/out/scanning-788d7499dfb6fc5b.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test find_pattern_enumerates_all_modules ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
++
++     Running tests/system.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/20c2889138466e43/out/system-20c2889138466e43.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
++
++     Running tests/write_code.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-integration-tests/f1865139f497740c/out/write_code-f1865139f497740c.exe)
++
++running 8 tests
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_code_to_the_fixture_heap ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running unittests src/lib.rs (target/x86_64-pc-windows-gnu/debug/build/memdiver-sys/d694f6ae2f506c8a/out/memdiver_sys-d694f6ae2f506c8a.exe)
++
++running 17 tests
++test tests::error_display_is_the_platform_message ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
++   Compiling memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.67s
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver/3cdb06e8c51c1f0d/out/memdiver-3cdb06e8c51c1f0d.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/i686-pc-windows-gnu/debug/build/memdiver/dc1c54de8dec3bbf/out/inspect-dc1c54de8dec3bbf.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/i686-pc-windows-gnu/debug/build/memdiver/d3a11cca2f2537e6/out/read_self-d3a11cca2f2537e6.exe)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-core/e929a1cc17278317/out/memdiver_core-e929a1cc17278317.exe)
++
++running 73 tests
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::rejects_pe_with_mismatched_image_size ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::access_levels_report_writability ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test process::tests::validates_address_ranges ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test process_info::tests::exposes_fields ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test region::tests::containment_is_half_open ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++
++test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-image/4322a7d7a59597db/out/memdiver_image-4322a7d7a59597db.exe)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/bdf736a3e693f9a2/out/memdiver_fixture-bdf736a3e693f9a2.exe)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/8e69590265b12151/out/lifecycle-8e69590265b12151.exe)
++
++running 6 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test opening_an_exited_process_is_rejected ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++test scanning_a_dead_process_is_an_error ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++     Running tests/navigation.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/06f2f704f271c034/out/navigation-06f2f704f271c034.exe)
++
++running 8 tests
++test c_string_prefix_at_a_mapping_boundary ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test long_strings_span_read_chunks ... ok
++test pointer_chain_overflow_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test reads_bounded_c_strings ... ok
++test detects_pointer_width_and_resolves_chains ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
++
++     Running tests/process_selection.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/3e02dd462733870f/out/process_selection-3e02dd462733870f.exe)
++
++running 6 tests
++test unknown_process_name_is_reported ... ok
++test read_only_open_still_exposes_identity ... ok
++test process_list_reports_the_fixture ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/queries.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/89fd726dfbdf4df0/out/queries-89fd726dfbdf4df0.exe)
++
++running 5 tests
++test modules_include_the_fixture_executable ... ok
++test empty_protection_ranges_are_rejected ... ok
++test snapshot_maps_match_the_vectors ... ok
++test protection_can_be_changed_and_restored_on_windows ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
++
++     Running tests/read_write.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/73ef61074107e0c2/out/read_write-73ef61074107e0c2.exe)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test reads_entire_buffer_two_ways ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test works_concurrently_from_multiple_threads ... ok
++test read_only_batch_writes_are_rejected ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++
++     Running tests/scanning.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/9505c2c9a59f4bd3/out/scanning-9505c2c9a59f4bd3.exe)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test alignment_and_result_limit_are_applied ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
++
++     Running tests/system.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/a31a3051b9ad3f84/out/system-a31a3051b9ad3f84.exe)
++
++running 3 tests
++test debug_privilege_helper_is_opt_in ... ok
++test resolves_ntdll_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
++
++     Running tests/write_code.rs (target/i686-pc-windows-gnu/debug/build/memdiver-integration-tests/ee4ea781cd841e7b/out/write_code-ee4ea781cd841e7b.exe)
++
++running 8 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test concurrent_code_writes_to_one_page_restore_protection ... ok
++test writes_code_to_the_fixture_heap ... ok
++test zero_length_code_writes_are_no_ops ... ok
++test writes_to_read_only_executable_code_and_restores_protection ... ok
++test unaligned_multi_page_code_write_restores_both_pages ... ok
++test multi_page_code_write_restores_differing_protections ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
++
++     Running unittests src/lib.rs (target/i686-pc-windows-gnu/debug/build/memdiver-sys/d524147099819150/out/memdiver_sys-d524147099819150.exe)
++
++running 17 tests
++test tests::partial_transfer_count_is_available ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test windows::tests::checks_address_bounds ... ok
++test windows::tests::checks_module_containment ... ok
++test windows::tests::classifies_missing_files_as_not_found ... ok
++test windows::tests::classifies_partial_copy_as_invalid_address ... ok
++test windows::tests::converts_wide_strings ... ok
++test windows::tests::finite_timeouts_never_become_infinite ... ok
++test windows::tests::maps_machine_types_to_pointer_width ... ok
++test windows::tests::maps_page_protections ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test windows::tests::module_unload_is_retryable_and_not_process_exit ... ok
++test windows::tests::preserves_unpaired_surrogates_in_paths ... ok
++test windows::tests::rejects_network_and_device_module_paths ... ok
++test windows::tests::rejects_unrepresentable_protections ... ok
++
++test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Compiling memdiver-image v0.3.0 (/home/user/repos/memdiver/crates/memdiver-image)
++   Compiling memdiver-core v0.3.0 (/home/user/repos/memdiver/crates/memdiver-core)
++   Compiling memdiver v0.3.0 (/home/user/repos/memdiver/crates/memdiver)
++   Compiling memdiver-integration-tests v0.3.0 (/home/user/repos/memdiver/crates/memdiver-integration-tests)
++    Finished `release` profile [optimized] target(s) in 1.49s
++     Running unittests src/lib.rs (target/release/build/memdiver/a82cb8456460b880/out/memdiver-a82cb8456460b880)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/inspect.rs (target/release/build/memdiver/8d22888ec549d147/out/inspect-8d22888ec549d147)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests examples/read_self.rs (target/release/build/memdiver/36ed8dd62fe6554f/out/read_self-36ed8dd62fe6554f)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-core/9253dfdd91af6e21/out/memdiver_core-9253dfdd91af6e21)
++
++running 72 tests
++test address::tests::checked_arithmetic_reports_overflow ... ok
++test address::tests::converts_from_numeric_types ... ok
++test address::tests::formats_as_hex ... ok
++test error::tests::alloc_error_preserves_length ... ok
++test error::tests::display_includes_context ... ok
++test error::tests::policy_and_module_errors_carry_context ... ok
++test error::tests::code_write_error_keeps_both_failures_and_context ... ok
++test error::tests::unsupported_display_mentions_platform ... ok
++test exports::tests::duplicate_module_names_are_ambiguous ... ok
++test exports::tests::corrupt_pe_export_directory_is_an_error ... ok
++test exports::tests::keeps_absolute_exec_elf_symbols ... ok
++test exports::tests::malformed_formats_keep_the_parser_source ... ok
++test exports::tests::malformed_pe_keeps_the_image_parser_source ... ok
++test exports::tests::prefers_the_default_symbol_version ... ok
++test exports::tests::rebases_dynamic_elf_symbols ... ok
++test exports::tests::rebases_pe_export_rvas ... ok
++test exports::tests::skips_pe_forwarders_and_ordinal_only_exports ... ok
++test module::tests::containment_is_half_open ... ok
++test module::tests::containment_skips_span_gaps ... ok
++test module::tests::exposes_properties ... ok
++test module::tests::map_finds_modules_by_address ... ok
++test module::tests::unique_module_reports_ambiguity ... ok
++test pattern::tests::detects_all_wildcard_patterns ... ok
++test pattern::tests::exact_constructors_round_trip ... ok
++test pattern::tests::finds_overlapping_matches ... ok
++test pattern::tests::lone_question_mark_is_a_full_wildcard ... ok
++test pattern::tests::matching_checks_offsets_and_overflow ... ok
++test pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token ... ok
++test pattern::tests::options_are_chainable ... ok
++test pattern::tests::parses_exact_and_wildcard_bytes ... ok
++test pattern::tests::rejects_empty_and_malformed_patterns ... ok
++test pattern::tests::optimized_scanner_agrees_with_naive_scanner ... ok
++test pattern::tests::unique_search_reports_missing_and_exact_ambiguity ... ok
++test pattern::tests::wildcard_only_patterns_match_everywhere ... ok
++test pattern::tests::whitespace_is_optional ... ok
++test pointer::tests::pointer_addition_respects_target_width ... ok
++test pointer::tests::pointer_width_bytes ... ok
++test process::tests::write_code_cache_coherence_guarantee_applies_on_x86 ... ok
++test scan::tests::all_wildcard_pattern_matches_every_start ... ok
++test scan::tests::matches_overlapping_occurrences ... ok
++test scan::tests::finds_pattern_with_leading_wildcard ... ok
++test region::tests::end_saturates_at_address_space_limit ... ok
++test scan::tests::scan_ranges_merge_adjacent_readable_regions ... ok
++test scan::tests::skips_failed_chunk_reads ... ok
++test scan::tests::alignment_uses_the_absolute_address ... ok
++test scan::tests::respects_alignment_and_result_limit ... ok
++test strings::tests::c_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix ... ok
++test process::tests::process_is_send_and_sync ... ok
++test process::tests::detects_short_reads_and_writes ... ok
++test strings::tests::c_string_later_chunk_fatal_error_is_propagated ... ok
++test strings::tests::c_string_with_zero_first_transfer_is_an_error ... ok
++test strings::tests::c_string_without_terminator_returns_the_readable_prefix ... ok
++test process::tests::access_levels_report_writability ... ok
++test strings::tests::utf16_string_at_mapping_end_keeps_the_terminator ... ok
++test strings::tests::utf16_string_later_chunk_failure_returns_complete_units ... ok
++test process::tests::unavailable_names_are_never_verified ... ok
++test scan::tests::scan_ranges_clip_to_a_module_before_merging ... ok
++test strings::tests::utf16_string_without_terminator_returns_complete_units ... ok
++test process_info::tests::exposes_fields ... ok
++test process::tests::identity_must_match_exactly ... ok
++test process::tests::validates_address_ranges ... ok
++test region::tests::containment_is_half_open ... ok
++test process_info::tests::matches_name_using_platform_case_rules ... ok
++test process_info::tests::matches_executable_file_name ... ok
++test scan::tests::scan_ranges_do_not_scan_span_gaps ... ok
++test region::tests::exposes_properties ... ok
++test region::tests::map_finds_regions_by_address ... ok
++test scan::tests::finds_pattern_across_chunk_boundary ... ok
++test pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path ... ok
++test pattern::tests::accepts_the_exact_pattern_limit ... ok
++test pattern::tests::rejects_oversized_patterns ... ok
++
++test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-image/2173119b676b9280/out/memdiver_image-2173119b676b9280)
++
++running 20 tests
++test tests::decodes_imports_by_ordinal ... ok
++test tests::decodes_imports_for_both_widths ... ok
++test tests::decodes_named_ordinal_and_forwarded_exports ... ok
++test tests::directories_are_bounded_by_the_optional_header ... ok
++test tests::deterministic_hostile_mutations_never_panic ... ok
++test tests::exposes_all_header_metadata_and_directory_state ... ok
++test tests::loaded_layout_translates_and_decodes_rvas ... ok
++test tests::parses_pe32_and_pe32_plus_headers ... ok
++test tests::parses_real_pe_executable_when_available ... ok
++test tests::excessive_repeated_import_descriptors_are_fail_closed ... ok
++test tests::ranges_cannot_cross_section_or_raw_data_boundaries ... ok
++test tests::rejects_bad_export_tables_without_panicking ... ok
++test tests::rejects_corrupt_headers ... ok
++test tests::rejects_zero_sections_and_hostile_rvas ... ok
++test tests::section_raw_loaded_and_scan_helpers_match_consumers ... ok
++test tests::translates_rvas_and_sections ... ok
++test tests::unterminated_import_descriptors_are_an_error ... ok
++test tests::never_panics_on_truncated_input ... ok
++test tests::decoded_import_item_budget_rejects_repeated_thunks ... ok
++test tests::decoded_export_string_budget_rejects_repeated_names ... ok
++
++test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/bin/memdiver-fixture.rs (target/release/build/memdiver-integration-tests/75ce1de88ee7febb/out/memdiver_fixture-75ce1de88ee7febb)
++
++running 2 tests
++test tests::hex_encodes_lowercase ... ok
++test tests::pattern_is_deterministic_and_wraps ... ok
++
++test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/lifecycle.rs (target/release/build/memdiver-integration-tests/e2687d35aa381f71/out/lifecycle-e2687d35aa381f71)
++
++running 5 tests
++test opening_a_nonexistent_process_reports_not_found ... ok
++test self_access_works_and_matches_regions ... ok
++test scanning_a_dead_process_is_an_error ... ok
++test handle_reflects_the_process_lifecycle ... ok
++test an_exited_fixture_is_not_alive_and_wait_reports_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/navigation.rs (target/release/build/memdiver-integration-tests/1d640f910e32bf64/out/navigation-1d640f910e32bf64)
++
++running 8 tests
++test detects_pointer_width_and_resolves_chains ... ok
++test c_string_prefix_at_a_mapping_boundary ... ok
++test pointer_chain_null_pointer_is_reported ... ok
++test reads_32_bit_pointers_on_any_host ... ok
++test pointer_chain_overflow_is_reported ... ok
++test long_strings_span_read_chunks ... ok
++test reads_bounded_c_strings ... ok
++test reads_bounded_utf16_strings ... ok
++
++test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/process_selection.rs (target/release/build/memdiver-integration-tests/bf9b9a72ceedc32b/out/process_selection-bf9b9a72ceedc32b)
++
++running 6 tests
++test read_only_open_still_exposes_identity ... ok
++test read_only_handles_can_read_but_not_write_or_protect ... ok
++test unknown_process_name_is_reported ... ok
++test duplicate_process_names_are_reported_as_ambiguous ... ok
++test process_list_reports_the_fixture ... ok
++test lists_processes_and_opens_the_current_process_by_name ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
++
++     Running tests/queries.rs (target/release/build/memdiver-integration-tests/c6a9454fb5893b4b/out/queries-c6a9454fb5893b4b)
++
++running 6 tests
++test linux_special_mappings_are_private_and_paths_are_absolute ... ok
++test changing_protection_is_unsupported_on_linux ... ok
++test empty_protection_ranges_are_rejected ... ok
++test snapshot_maps_match_the_vectors ... ok
++test regions_cover_the_fixture_buffer_and_are_sorted ... ok
++test modules_include_the_fixture_executable ... ok
++
++test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/read_write.rs (target/release/build/memdiver-integration-tests/c0aae2f5486e1707/out/read_write-c0aae2f5486e1707)
++
++running 13 tests
++test batch_errors_identify_the_failing_entry ... ok
++test batch_reads_and_writes_work_in_order ... ok
++test reports_allocation_failure_for_impossible_buffers ... ok
++test reads_entire_buffer_two_ways ... ok
++test reads_subranges_and_unaligned_typed_values ... ok
++test rejects_overflowing_ranges_without_an_os_call ... ok
++test read_only_batch_writes_are_rejected ... ok
++test short_read_at_a_mapping_boundary_reports_partial ... ok
++test typed_values_round_trip_through_the_target ... ok
++test reports_unmapped_reads_and_writes_with_context ... ok
++test writes_are_visible_to_the_target_process ... ok
++test zero_length_operations_do_not_touch_the_target ... ok
++test works_concurrently_from_multiple_threads ... ok
++
++test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/scanning.rs (target/release/build/memdiver-integration-tests/7aaecb6f1d290470/out/scanning-7aaecb6f1d290470)
++
++running 10 tests
++test public_slice_scanning_supports_compact_patterns_and_unique_resolution ... ok
++test module_at_reports_module_bounds ... ok
++test zero_sized_value_scan_is_rejected ... ok
++test find_pattern_enumerates_all_modules ... ok
++test finds_pattern_across_adjacent_readable_mappings ... ok
++test wildcard_and_nibble_masks_match ... ok
++test result_limit_is_enforced ... ok
++test alignment_and_result_limit_are_applied ... ok
++test region_scans_find_heap_patterns_that_module_scans_do_not ... ok
++test finds_typed_values_in_memory_and_modules ... ok
++
++test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running tests/system.rs (target/release/build/memdiver-integration-tests/cb2bd9df006ad712/out/system-cb2bd9df006ad712)
++
++running 5 tests
++test debug_privilege_is_unsupported_on_linux ... ok
++test device_backed_module_files_are_rejected_before_reading ... ok
++test exec_invalidates_the_pinned_memory_descriptor ... ok
++test resolves_libc_exports ... ok
++test wait_reports_timeout_then_exit ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
++
++     Running tests/write_code.rs (target/release/build/memdiver-integration-tests/84912cfe8a5fbce3/out/write_code-84912cfe8a5fbce3)
++
++running 5 tests
++test rejects_overflowing_code_write_ranges_without_an_os_call ... ok
++test writes_existing_bytes_to_read_only_executable_code_on_linux ... ok
++test writes_code_to_the_fixture_heap ... ok
++test read_only_handles_reject_non_empty_code_writes ... ok
++test zero_length_code_writes_are_no_ops ... ok
++
++test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++     Running unittests src/lib.rs (target/release/build/memdiver-sys/38776e6b0e985323/out/memdiver_sys-38776e6b0e985323)
++
++running 31 tests
++test linux::tests::builds_target_relative_paths_and_rejects_escapes ... ok
++test linux::tests::classifies_io_errors ... ok
++test linux::tests::modules_ignore_anonymous_executable_mappings ... ok
++test linux::tests::modules_keep_discontiguous_mappings ... ok
++test linux::tests::modules_do_not_merge_distinct_files_with_one_path ... ok
++test linux::tests::parse_maps_sorts_and_numbers_lines ... ok
++test linux::tests::parses_pathname_column_padding ... ok
++test linux::tests::parses_paths_with_spaces_and_deleted_suffix ... ok
++test linux::tests::modules_merge_executable_mappings_only ... ok
++test linux::tests::parses_regular_maps_entry ... ok
++test linux::tests::parses_shared_and_write_only_permissions ... ok
++test linux::tests::parses_stat_and_start_time ... ok
++test linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses ... ok
++test linux::tests::parses_zombie_state ... ok
++test linux::tests::path_free_parse_omits_paths_but_keeps_kind ... ok
++test linux::tests::poll_timeout_rounds_up_and_caps ... ok
++test linux::tests::preserves_non_utf8_mapping_paths ... ok
++test linux::tests::process_info_reports_identity ... ok
++test linux::tests::polling_fallback_respects_timeout ... ok
++test linux::tests::rejects_malformed_maps_lines ... ok
++test linux::tests::rejects_malformed_stat ... ok
++test linux::tests::rejects_procfs_offsets_beyond_i64 ... ok
++test linux::tests::special_mappings_have_no_path ... ok
++test tests::error_display_is_the_platform_message ... ok
++test tests::bounded_file_read_enforces_regular_file_and_size ... ok
++test linux::tests::start_time_mismatch_is_reported_as_exited ... ok
++test tests::partial_transfer_count_is_available ... ok
++test tests::protection_flags_are_queryable ... ok
++test tests::protection_supports_set_operations ... ok
++test linux::tests::poll_helper_wakes_and_times_out ... ok
++test linux::tests::polling_fallback_observes_exit ... ok
++
++test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
++
++cargo package --list --allow-dirty -p memdiver-sys
++.cargo_vcs_info.json
++Cargo.lock
++Cargo.toml
++Cargo.toml.orig
++LICENSE-APACHE
++LICENSE-MIT
++README.md
++src/lib.rs
++src/linux.rs
++src/windows.rs
++cargo package --list --allow-dirty -p memdiver-image
++.cargo_vcs_info.json
++Cargo.lock
++Cargo.toml
++Cargo.toml.orig
++LICENSE-APACHE
++LICENSE-MIT
++README.md
++src/lib.rs
++cargo package --list --allow-dirty -p memdiver-core
++.cargo_vcs_info.json
++Cargo.lock
++Cargo.toml
++Cargo.toml.orig
++LICENSE-APACHE
++LICENSE-MIT
++README.md
++src/address.rs
++src/batch.rs
++src/error.rs
++src/exports.rs
++src/lib.rs
++src/module.rs
++src/pattern.rs
++src/pointer.rs
++src/privilege.rs
++src/process.rs
++src/process_info.rs
++src/region.rs
++src/scan.rs
++src/strings.rs
++src/value.rs
++src/wait.rs
++cargo package --list --allow-dirty -p memdiver
++.cargo_vcs_info.json
++Cargo.lock
++Cargo.toml
++Cargo.toml.orig
++LICENSE-APACHE
++LICENSE-MIT
++README.md
++examples/inspect.rs
++examples/read_self.rs
++src/lib.rs
++
++Verification limits: Windows behavior and real ntdll PE exports were exercised under Wine, not native Windows. MEMDIVER_TEST_PE was not supplied; synthetic PE32/PE32+ and real Wine ntdll coverage passed.
+### END DIFF

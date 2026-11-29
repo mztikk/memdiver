@@ -48,6 +48,7 @@ name = "memdiver"
 version = "0.3.0"
 dependencies = [
  "memdiver-core",
+ "memdiver-image",
 ]
 
 [[package]]
@@ -57,7 +58,15 @@ dependencies = [
  "bytemuck",
  "goblin",
  "memchr",
+ "memdiver-image",
  "memdiver-sys",
+ "thiserror",
+]
+
+[[package]]
+name = "memdiver-image"
+version = "0.3.0"
+dependencies = [
  "thiserror",
 ]
 

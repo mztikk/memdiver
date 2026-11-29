@@ -13,6 +13,7 @@ readme = "../../README.md"
 
 [dependencies]
 memdiver-core.workspace = true
+memdiver-image.workspace = true
 
 [lints]
 workspace = true

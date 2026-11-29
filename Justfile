@@ -62,6 +62,7 @@ example-self:
 # List the files that would be packaged for each library crate.
 package:
     cargo package --list --allow-dirty -p memdiver-sys
+    cargo package --list --allow-dirty -p memdiver-image
     cargo package --list --allow-dirty -p memdiver-core
     cargo package --list --allow-dirty -p memdiver
 

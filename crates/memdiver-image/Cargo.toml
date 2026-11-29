@@ -1,0 +1,19 @@
+[package]
+name = "memdiver-image"
+description = "Bounds-checked PE32 and PE32+ parsing over borrowed file or loaded-image bytes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+exclude = ["src/tests.rs"]
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

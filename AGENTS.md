@@ -35,6 +35,7 @@ Never merge or commit:
 
 ```text
 memdiver (façade, examples)  ->  memdiver-core (safe API)  ->  memdiver-sys (OS)
+                             ->  memdiver-image (PE32/PE32+ parser)
 memdiver-integration-tests   ->  memdiver (public API only)
 ```
 
@@ -45,9 +46,12 @@ Dependency direction is strictly one-way.
   end-user ergonomics and does no type reinterpretation for callers.
 * `crates/memdiver-core` owns the safe API: `Address`, `Process`, `ProcessInfo`,
   `Error`, `Region`, `Module`, `Export`, `Pattern`, `ScanOptions`,
-  pointer/string helpers, value and batch operations, export parsing
-  (`goblin`), the wait wrapper, and typed I/O. It must not contain platform
-  FFI.
+  pointer/string helpers, value and batch operations, export resolution
+  (`memdiver-image` for PE, `goblin` for ELF), the wait wrapper, and typed I/O.
+  It must not contain platform FFI.
+* `crates/memdiver-image` owns bounds-checked PE32/PE32+ parsing over borrowed
+  file and loaded-image bytes. It is `#![forbid(unsafe_code)]` and performs no
+  I/O or platform FFI.
 * `crates/memdiver` re-exports the public API and holds user-facing
   documentation and examples.
 * `crates/memdiver-integration-tests` contains the fixture binary and tests that
@@ -116,8 +120,9 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
     returns `false` without treating the process as exited.
 15. **Privilege changes are opt-in.** Never enable `SeDebugPrivilege`
     automatically. It is a separate function; on Linux it returns `Unsupported`.
-16. **Exports reflect a module file, not patched memory.** Parse PE/ELF with
-    `goblin` from the module path reported by the OS. On Linux resolve that path
+16. **Exports reflect a module file, not patched memory.** Parse PE with
+    `memdiver-image` and ELF with `goblin` from the module path reported by the
+    OS. On Linux resolve that path
     through `/proc/<pid>/root` and check the inode; read only a regular file
     bounded by `MAX_MODULE_FILE_SIZE` (devices, FIFOs, oversized files and
     replaced files are errors). Document deleted/replaced files, PE forwarders,
@@ -144,8 +149,9 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
 
 ## Unsafe code policy
 
-`memdiver` and `memdiver-core` are `#![forbid(unsafe_code)]`. All `unsafe` lives
-in `memdiver-sys`.
+`memdiver`, `memdiver-core` and `memdiver-image` are
+`#![forbid(unsafe_code)]`. All `unsafe` lives in `memdiver-sys` and
+`memdiver-local`.
 
 * Every `unsafe` block starts with a `// SAFETY:` comment naming the invariant
   that makes it sound.
@@ -240,8 +246,8 @@ in `memdiver-sys`.
 * `enable_debug_privilege` opens the current process token, looks up
   `SeDebugPrivilege`, and adjusts it. Check `ERROR_NOT_ALL_ASSIGNED` after a
   successful `AdjustTokenPrivileges` call; map it to `PermissionDenied`.
-* PE exports are parsed by `goblin` from the module file. Only absolute local
-  drive paths are opened; UNC/network and device-namespace paths are rejected
+* PE exports are parsed by `memdiver-image` from the module file. Only absolute
+  local drive paths are opened; UNC/network and device-namespace paths are rejected
   before opening. The file's `SizeOfImage` must match the live module image.
   Include named, non-forwarded exports and rebase by `live module base + RVA`;
   validate the result stays inside the live image.
@@ -390,7 +396,7 @@ memdiver (façade, examples)  ->  memdiver-core (safe API)      ->  memdiver-sys
 memdiver-integration-tests   ->  public API only, fixture binary
 ```
 
-`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver` and `memdiver-core` remain `#![forbid(unsafe_code)]`.
+`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver`, `memdiver-core` and `memdiver-image` remain `#![forbid(unsafe_code)]`.
 
 ## New invariants
 

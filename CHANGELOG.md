@@ -9,6 +9,10 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- New safe `memdiver-image` crate ports SenLoom's bounds-checked PE32/PE32+
+  parser for borrowed file and loaded-image bytes, including sections, data
+  directories, RVA translation, imports and exports. Core PE export resolution
+  now uses it; goblin remains only for ELF.
 - Public `Pattern` slice scanning supports checked-offset matching, first/all/
   unique searches, exact constructors, and both spaced and compact IDA syntax.
   `FindError` rejects missing and ambiguous unique matches with exact match

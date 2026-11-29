@@ -6,7 +6,8 @@ description: Use when adding or changing an operating-system operation in memdiv
 # Working on the platform backends
 
 Read [AGENTS.md](../../../AGENTS.md) first. This skill covers the concrete
-workflow for `crates/memdiver-sys`, the only crate allowed to contain `unsafe`.
+workflow for `crates/memdiver-sys`. OS-facing unsafe also belongs here;
+`memdiver-local` separately owns in-process unsafe code.
 
 ## Contract
 
@@ -34,9 +35,10 @@ processes() -> Result<Vec<RawProcessInfo>>
 enable_debug_privilege() -> Result<()>
 ```
 
-Module export parsing is a core concern: it reads the module file reported by
-the OS and parses it with `goblin`. Do not move file-format parsing into
-`memdiver-sys`; the sys layer only supplies module paths and memory access.
+Module export resolution is a core concern: it reads the module file reported
+by the OS, parses PE with `memdiver-image`, and parses ELF with `goblin`. Do not
+move file-format parsing into `memdiver-sys`; the sys layer only supplies module
+paths and memory access.
 
 The safe layer owns name matching, ambiguity handling, scan scoping, pointer
 chains, and string framing; the sys layer returns raw facts only.

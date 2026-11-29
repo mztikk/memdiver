@@ -6,6 +6,7 @@ use goblin::elf::header::{ET_DYN, ET_EXEC};
 use goblin::elf::sym::{
     STB_GLOBAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STV_DEFAULT, STV_PROTECTED,
 };
+use memdiver_image::PeImage;
 
 use crate::{Address, Error, Module, Process, Result};
 
@@ -140,32 +141,22 @@ fn parse_exports(pid: u32, module: &Module, bytes: &[u8]) -> Result<Vec<Export>>
             goblin::elf::Elf::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
         elf_exports(pid, module, &elf)
     } else if bytes.starts_with(b"MZ") {
-        let pe = goblin::pe::PE::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
+        let pe = PeImage::parse(bytes).map_err(|error| parse_error(pid, module, error))?;
         // Windows reports SizeOfImage for the live module. A replaced or
         // otherwise different file usually has a different image size, so
         // refuse to resolve exports from it. Linux module sizes are mapping
         // spans, not PE image sizes, so the check is Windows-only.
         #[cfg(windows)]
-        if let Some(optional_header) = pe.header.optional_header.as_ref() {
-            let file_image_size = u64::from(optional_header.windows_fields.size_of_image);
-            if file_image_size != module.size() {
-                return Err(Error::ModuleExports {
-                    pid,
-                    module: module.name().to_owned(),
-                    path: module.path().to_path_buf(),
-                    reason: format!(
-                        "module file image size {file_image_size} does not match the live image size {}",
-                        module.size()
-                    ),
-                });
-            }
-        }
-        if pe_has_export_directory(&pe) && pe.export_data.is_none() {
+        if u64::from(pe.size_of_image()) != module.size() {
+            let file_image_size = pe.size_of_image();
             return Err(Error::ModuleExports {
                 pid,
                 module: module.name().to_owned(),
                 path: module.path().to_path_buf(),
-                reason: "the PE export directory is present but could not be parsed".to_owned(),
+                reason: format!(
+                    "module file image size {file_image_size} does not match the live image size {}",
+                    module.size()
+                ),
             });
         }
         pe_exports(pid, module, &pe)
@@ -179,7 +170,11 @@ fn parse_exports(pid: u32, module: &Module, bytes: &[u8]) -> Result<Vec<Export>>
     }
 }
 
-fn parse_error(pid: u32, module: &Module, error: goblin::error::Error) -> Error {
+fn parse_error(
+    pid: u32,
+    module: &Module,
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> Error {
     Error::ModuleParse {
         pid,
         module: module.name().to_owned(),
@@ -187,14 +182,6 @@ fn parse_error(pid: u32, module: &Module, error: goblin::error::Error) -> Error 
         reason: error.to_string(),
         source: Box::new(error),
     }
-}
-
-fn pe_has_export_directory(pe: &goblin::pe::PE<'_>) -> bool {
-    pe.header
-        .optional_header
-        .as_ref()
-        .and_then(|header| header.data_directories.get_export_table())
-        .is_some_and(|directory| directory.virtual_address != 0 && directory.size != 0)
 }
 
 /// Inserts one symbol, preferring the default (non-hidden) version of a name.
@@ -280,21 +267,24 @@ fn elf_exports(pid: u32, module: &Module, elf: &goblin::elf::Elf<'_>) -> Result<
         .collect())
 }
 
-fn pe_exports(_pid: u32, module: &Module, pe: &goblin::pe::PE<'_>) -> Result<Vec<Export>> {
+fn pe_exports(pid: u32, module: &Module, pe: &PeImage<'_>) -> Result<Vec<Export>> {
+    let parsed = pe.exports().map_err(|error| Error::ModuleExports {
+        pid,
+        module: module.name().to_owned(),
+        path: module.path().to_path_buf(),
+        reason: error.to_string(),
+    })?;
     let base = module.base().get();
     let image_end = module.end().get();
     let mut exports = BTreeMap::new();
-    for export in &pe.exports {
-        let Some(name) = export.name else {
+    for export in &parsed {
+        let Some(name) = export.name.as_deref() else {
             continue;
         };
-        if name.is_empty() || export.rva == 0 || export.reexport.is_some() {
+        if name.is_empty() || export.rva == 0 || export.forwarder.is_some() {
             continue;
         }
-        let Ok(rva) = u64::try_from(export.rva) else {
-            continue;
-        };
-        let Some(address) = pe_export_address(base, rva, image_end) else {
+        let Some(address) = pe_export_address(base, u64::from(export.rva), image_end) else {
             continue;
         };
         insert_default_export(&mut exports, name, Address::new(address), false);
@@ -550,6 +540,15 @@ mod tests {
             parse_exports(42, &module, b"not an executable").expect_err("unknown format must fail");
         assert!(matches!(error, Error::ModuleExports { .. }), "{error:?}");
         assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn malformed_pe_keeps_the_image_parser_source() {
+        use std::error::Error as _;
+
+        let error = parse_exports(42, &test_module(), b"MZ").expect_err("truncated PE");
+        assert!(matches!(error, Error::ModuleParse { .. }), "{error:?}");
+        assert!(error.source().is_some());
     }
 
     #[test]

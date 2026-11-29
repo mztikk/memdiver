@@ -20,8 +20,6 @@ goblin = { version = "0.10", default-features = false, features = [
     "endian_fd",
     "elf32",
     "elf64",
-    "pe32",
-    "pe64",
 ] }
 libc = "0.2"
 memchr = "2"
@@ -38,6 +36,7 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 memdiver-core = { path = "crates/memdiver-core", version = "0.3.0" }
+memdiver-image = { path = "crates/memdiver-image", version = "0.3.0" }
 memdiver-sys = { path = "crates/memdiver-sys", version = "0.3.0" }
 memdiver = { path = "crates/memdiver", version = "0.3.0" }
 

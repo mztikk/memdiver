@@ -16,6 +16,7 @@ bytemuck.workspace = true
 goblin.workspace = true
 memchr.workspace = true
 thiserror.workspace = true
+memdiver-image.workspace = true
 memdiver-sys.workspace = true
 
 [lints]
