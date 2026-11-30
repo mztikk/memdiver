@@ -20,6 +20,11 @@ just windows-check   # cross-check every target for x86_64-pc-windows-gnu
 just windows-clippy  # clippy for the Windows target
 ```
 
+Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
+--locked`), one process per test, configured in `.config/nextest.toml` (DL-006).
+Doc tests stay on `cargo test --doc` (nextest does not run them). Never enable
+nextest `retries` to make a flaky test pass.
+
 `just ci` runs all of the above. If the Windows target is not installed, install
 it with `rustup target add x86_64-pc-windows-gnu`; do not silently skip the
 check. A commit message must state which gate could not be run locally.

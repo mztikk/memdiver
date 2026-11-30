@@ -1,0 +1,25 @@
+# cargo-nextest configuration (https://nexte.st/docs/configuration/).
+#
+# Every test runs in its own process. No profile enables `retries`: a test that
+# needs a retry to pass is a defect to fix, not to hide (AGENTS.md).
+
+[profile.default]
+# Bound a hung test instead of waiting forever: mark it slow after 30 s and
+# terminate it after 4 periods (2 minutes).
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.ci]
+# Report every failure of a CI run, not only the first.
+fail-fast = false
+failure-output = "immediate-final"
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.wine]
+# Each test starts a Wine process, so allow for the slower start. A few tests
+# are reported as LEAK (nextest's warning that a test left its output pipe
+# open; wineserver lingering after the last client is the presumed cause, not
+# verified). That is not a failure, and raising `leak-timeout` does not remove
+# it, so it is left at the default.
+fail-fast = false
+failure-output = "immediate-final"
+slow-timeout = { period = "60s", terminate-after = 4 }

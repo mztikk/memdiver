@@ -526,8 +526,14 @@ required.
 ```sh
 just check           # fmt, clippy, tests, doc tests, docs
 just ci              # check + Windows cross-check/clippy
+just test            # unit/integration tests only (cargo-nextest)
+just wine-test       # Windows x86_64 and i686 tests under Wine
 just example         # run the inspection example
 ```
+
+Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
+--locked`), which starts one process per test; doc tests run through
+`cargo test --doc`. The profiles live in `.config/nextest.toml`.
 
 The end-to-end suite starts a real child process (`memdiver-fixture`), reads and
 writes its heap buffer through the public API, and verifies the results from the

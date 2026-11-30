@@ -14,11 +14,13 @@ fmt-check:
 clippy:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-# Run unit, integration, and fixture tests.
+# Run unit, integration, and fixture tests under cargo-nextest (one process
+# per test). Install once with `cargo install cargo-nextest --locked`.
 test:
-    cargo test --workspace --all-targets --all-features
+    cargo nextest run --workspace --all-targets --all-features
 
-# Run documentation tests (the examples in rustdoc comments).
+# Run documentation tests (the examples in rustdoc comments). nextest does not
+# run doc tests, so these stay on `cargo test`.
 doc-test:
     cargo test --workspace --doc --all-features
 
@@ -41,8 +43,8 @@ windows-clippy:
 
 # Run Windows x64 and x86 tests in ignored workspace-local Wine prefixes.
 wine-test:
-    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
-    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
+    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo nextest run --profile wine --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo nextest run --profile wine --workspace --all-targets --all-features --target i686-pc-windows-gnu
 
 # The complete local gate, including the Windows cross-checks.
 ci: check windows-check windows-clippy

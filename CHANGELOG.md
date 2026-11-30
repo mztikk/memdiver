@@ -13,6 +13,9 @@ version is bumped for backwards-incompatible changes.
   `profile-with-puffin`). The collapsible-`if` and `is_multiple_of` lints this
   enables were applied (let chains, `as_chunks`).
 - `windows-sys` updated from 0.59 to 0.61.
+- Tests run under cargo-nextest (`just test`, `just wine-test` and CI); doc
+  tests still run through `cargo test --doc`. Install with
+  `cargo install cargo-nextest --locked`.
 
 ### Added
 

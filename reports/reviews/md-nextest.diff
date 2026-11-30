@@ -1,0 +1,240 @@
+# review snapshot: md-nextest
+# base commit: f520ce7d6649ec6f3ca314a3176c3b8069d41fa1
+# branch: main
+
+## changed files (status)
+A	.config/nextest.toml
+M	.github/workflows/ci.yml
+M	AGENTS.md
+M	CHANGELOG.md
+M	Justfile
+M	README.md
+M	STATUS.md
+M	docs/extraction/DECISION_LOG.md
+A	reports/md-nextest/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/.config/nextest.toml b/.config/nextest.toml
+new file mode 100644
+index 0000000..56f6937
+--- /dev/null
++++ b/.config/nextest.toml
+@@ -0,0 +1,25 @@
++# cargo-nextest configuration (https://nexte.st/docs/configuration/).
++#
++# Every test runs in its own process. No profile enables `retries`: a test that
++# needs a retry to pass is a defect to fix, not to hide (AGENTS.md).
++
++[profile.default]
++# Bound a hung test instead of waiting forever: mark it slow after 30 s and
++# terminate it after 4 periods (2 minutes).
++slow-timeout = { period = "30s", terminate-after = 4 }
++
++[profile.ci]
++# Report every failure of a CI run, not only the first.
++fail-fast = false
++failure-output = "immediate-final"
++slow-timeout = { period = "30s", terminate-after = 4 }
++
++[profile.wine]
++# Each test starts a Wine process, so allow for the slower start. A few tests
++# are reported as LEAK (nextest's warning that a test left its output pipe
++# open; wineserver lingering after the last client is the presumed cause, not
++# verified). That is not a failure, and raising `leak-timeout` does not remove
++# it, so it is left at the default.
++fail-fast = false
++failure-output = "immediate-final"
++slow-timeout = { period = "60s", terminate-after = 4 }
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index f66908e..d6c52df 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -25,8 +25,11 @@ jobs:
+         run: cargo fmt --all -- --check
+       - name: Clippy
+         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
++      # Built from source at a pinned version (no prebuilt binary is fetched).
++      - name: Install cargo-nextest
++        run: cargo install cargo-nextest --locked --version 0.9.152
+       - name: Tests
+-        run: cargo test --workspace --all-targets --all-features
++        run: cargo nextest run --profile ci --workspace --all-targets --all-features
+       - name: Documentation tests
+         run: cargo test --workspace --doc --all-features
+       - name: Documentation
+@@ -52,8 +55,11 @@ jobs:
+       - uses: Swatinem/rust-cache@v2
+       - name: Clippy
+         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
++      # Built from source at a pinned version (no prebuilt binary is fetched).
++      - name: Install cargo-nextest
++        run: cargo install cargo-nextest --locked --version 0.9.152
+       - name: Tests
+-        run: cargo test --workspace --all-targets --all-features
++        run: cargo nextest run --profile ci --workspace --all-targets --all-features
+       - name: Documentation tests
+         run: cargo test --workspace --doc --all-features
+ 
+diff --git a/AGENTS.md b/AGENTS.md
+index 84fd555..3edca14 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -20,6 +20,11 @@ just windows-check   # cross-check every target for x86_64-pc-windows-gnu
+ just windows-clippy  # clippy for the Windows target
+ ```
+ 
++Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
++--locked`), one process per test, configured in `.config/nextest.toml` (DL-006).
++Doc tests stay on `cargo test --doc` (nextest does not run them). Never enable
++nextest `retries` to make a flaky test pass.
++
+ `just ci` runs all of the above. If the Windows target is not installed, install
+ it with `rustup target add x86_64-pc-windows-gnu`; do not silently skip the
+ check. A commit message must state which gate could not be run locally.
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0d6bb2b..0cf88c3 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -13,6 +13,9 @@ version is bumped for backwards-incompatible changes.
+   `profile-with-puffin`). The collapsible-`if` and `is_multiple_of` lints this
+   enables were applied (let chains, `as_chunks`).
+ - `windows-sys` updated from 0.59 to 0.61.
++- Tests run under cargo-nextest (`just test`, `just wine-test` and CI); doc
++  tests still run through `cargo test --doc`. Install with
++  `cargo install cargo-nextest --locked`.
+ 
+ ### Added
+ 
+diff --git a/Justfile b/Justfile
+index 74c76a7..ebe4770 100644
+--- a/Justfile
++++ b/Justfile
+@@ -14,11 +14,13 @@ fmt-check:
+ clippy:
+     cargo clippy --workspace --all-targets --all-features -- -D warnings
+ 
+-# Run unit, integration, and fixture tests.
++# Run unit, integration, and fixture tests under cargo-nextest (one process
++# per test). Install once with `cargo install cargo-nextest --locked`.
+ test:
+-    cargo test --workspace --all-targets --all-features
++    cargo nextest run --workspace --all-targets --all-features
+ 
+-# Run documentation tests (the examples in rustdoc comments).
++# Run documentation tests (the examples in rustdoc comments). nextest does not
++# run doc tests, so these stay on `cargo test`.
+ doc-test:
+     cargo test --workspace --doc --all-features
+ 
+@@ -41,8 +43,8 @@ windows-clippy:
+ 
+ # Run Windows x64 and x86 tests in ignored workspace-local Wine prefixes.
+ wine-test:
+-    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
+-    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    WINEPREFIX="$PWD/target/wine-x64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo nextest run --profile wine --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    WINEPREFIX="$PWD/target/wine-wow64" WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine cargo nextest run --profile wine --workspace --all-targets --all-features --target i686-pc-windows-gnu
+ 
+ # The complete local gate, including the Windows cross-checks.
+ ci: check windows-check windows-clippy
+diff --git a/README.md b/README.md
+index 5561550..76edf9d 100644
+--- a/README.md
++++ b/README.md
+@@ -526,9 +526,15 @@ required.
+ ```sh
+ just check           # fmt, clippy, tests, doc tests, docs
+ just ci              # check + Windows cross-check/clippy
++just test            # unit/integration tests only (cargo-nextest)
++just wine-test       # Windows x86_64 and i686 tests under Wine
+ just example         # run the inspection example
+ ```
+ 
++Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
++--locked`), which starts one process per test; doc tests run through
++`cargo test --doc`. The profiles live in `.config/nextest.toml`.
++
+ The end-to-end suite starts a real child process (`memdiver-fixture`), reads and
+ writes its heap buffer through the public API, and verifies the results from the
+ child's point of view. It also exercises process discovery and by-name opening,
+diff --git a/STATUS.md b/STATUS.md
+index 11d632f..21886f1 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `d061d2b` (`feat: add feature-flagged profiling scopes and memdiver-local benchmarks`).
+-- Previous review task: `md-profiling-instrumentation` (APPROVED, seven rounds).
+-- Current task: `md-flaky-hinted-claim-test` (post-P7, owner-requested): make the Windows `memdiver-sys` test `a_second_hinted_local_claim_is_refused_not_moved` race-tolerant. Test-only change; no rule changes.
++- Previous pushed commit: `f520ce7` (`test: make the hinted local claim test tolerate parallel allocation`).
++- Previous review task: `md-flaky-hinted-claim-test` (APPROVED, two rounds).
++- Current task: `md-nextest` (post-P7, owner-requested): run tests under cargo-nextest (`just test`, `just wine-test`, CI); doc tests stay on `cargo test --doc` (DL-006). Changes AGENTS.md's quality-gate text only; no guarantee is weakened.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+ - Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index 2aceb46..edd988f 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -32,3 +32,13 @@ Owner-directed change, recorded because it alters AGENTS.md rules.
+ 6. Scope placement rule (from review rounds 1-3): no scope where a resource is in a transient state or a lock is held, because puffin runs a clock/reporter callback on scope entry and exit. Consequently there are no scopes on page-protection changes (`ProcessHandle::protect`, `protect_local`, `Process::protect`), raw allocations (`ProcessHandle::allocate`, `allocate_local_at`), frees (run from `Allocation::drop`) or `ProcessHandle::write_code`. The write inside a scoped code write goes through an uninstrumented `write_unprofiled` helper in `memdiver-sys` on both platforms; in `memdiver-local` the helper exists only for Windows, because the Linux `write_code_current` changes no protection and holds no lock (it calls the instrumented `ProcessSelf::write`). `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken, so exit callbacks run after the lock is released. The core allocation scopes wrap functions that return an owning `Allocation`, which frees through an unprofiled path if unwinding. The direct-read region-cache miss uses `query_region_unprofiled`.
+ 7. Profiling tests and benchmarks write only to owned allocations (local) or the fixture's executable CODE target with its existing bytes (remote), and check frames across off, on and off again; the remote test also checks that the CODE page's protection is unchanged by `write_code`.
+ 8. The `memdiver` facade has no scopes or `profiling` dependency of its own; it only forwards the feature to the crates it re-exports.
++
++## DL-006: tests run under cargo-nextest
++
++Owner-directed change of the test runner; recorded because AGENTS.md's quality gate now names it.
++
++1. `just test`, `just wine-test` and the Linux and Windows CI jobs run `cargo nextest run --workspace --all-targets --all-features` (Wine: `--profile wine --target ...` with the existing `CARGO_TARGET_*_RUNNER=wine`). The same targets are built and run as before; nextest runs each test in its own process.
++2. Doc tests are not run by nextest, so `just doc-test` and the CI documentation-test step stay on `cargo test --doc`. No test was removed or skipped. Criterion benchmark targets (built by `--all-targets`) run in test mode, one nextest test per benchmark id.
++3. Process-per-test removes the shared-process interleaving of `cargo test`, which is also how the flaky Wine test (`a_second_hinted_local_claim_is_refused_not_moved`) was triggered; that test was fixed separately and still runs correctly under `cargo test` threads. Tests that rely on shared in-process state would break here; none were found: the full suite passes under process-per-test on Linux and on both Wine targets.
++4. `.config/nextest.toml` has no `retries` in any profile and AGENTS.md says never to add them. It sets bounded slow-test termination (a longer one for the `wine` profile). A few tests under Wine are reported as LEAK, which is nextest's warning that a test left its output pipe open (presumed wineserver lingering; not verified); it is not a failure and a longer `leak-timeout` was tried and did not remove it, so the default stays.
++5. CI installs nextest with `cargo install cargo-nextest --locked --version 0.9.152`, i.e. built from source at a pinned version from crates.io; no prebuilt binary is downloaded and no new third-party GitHub Action is used (an earlier draft used `taiki-e/install-action`, which fetches a binary, and was dropped for that reason). Cost: the build adds time to each CI job (42 s on the 24-core development host with a clean target; a GitHub runner will take longer). The same command built with `RUSTFLAGS="-D warnings"` (the CI environment) succeeded locally. Local developers install `cargo-nextest` once.
+diff --git a/reports/md-nextest/verification.txt b/reports/md-nextest/verification.txt
+new file mode 100644
+index 0000000..c53cc1e
+--- /dev/null
++++ b/reports/md-nextest/verification.txt
+@@ -0,0 +1,33 @@
++Task: md-nextest. Host: Linux x86_64, rustc 1.100.1 stable, cargo-nextest 0.9.152.
++Change: run tests under cargo-nextest. Files: Justfile (test, wine-test), .config/nextest.toml (new), .github/workflows/ci.yml
++(Linux and Windows jobs: `cargo install cargo-nextest --locked --version 0.9.152`, then `cargo nextest run --profile ci ...`), AGENTS.md / README.md / CHANGELOG.md
++(text), docs/extraction/DECISION_LOG.md (DL-006), STATUS.md. No Rust source changed.
++
++== Parity with the previous runner (same targets: --workspace --all-targets --all-features) ==
++cargo test (before):   295 tests passed, 0 failed, 0 ignored (sum of `test result` lines); doc tests: 3 passed.
++cargo nextest list:    313 tests = 295 non-benchmark + 18 benchmark ids (the memdiver-local Criterion targets run in test
++                       mode, one nextest test per benchmark id). 295 == 295, so no test was dropped.
++Doc tests: nextest does not run them; `just doc-test` (cargo test --doc) still runs 3, unchanged.
++
++== Commands on the exact tree being committed ==
++1. just ci (fmt-check, clippy --all-features -D warnings, `cargo nextest run --workspace --all-targets --all-features`,
++   `cargo test --doc`, docs, windows-check and windows-clippy for x86_64 and i686) -> exit 0.
++   nextest: "313 tests run: 313 passed, 0 skipped"; doc tests: 3 passed.
++2. just wine-test (both lines: `cargo nextest run --profile wine --workspace --all-targets --all-features --target <triple>`
++   with the unchanged Wine environment, runner and prefixes) -> exit 0.
++   x86_64: "304 tests run: 304 passed (2 leaky), 0 skipped".  i686: "305 tests run: 305 passed (2 leaky), 0 skipped".
++   "Leaky" is nextest's warning that a test left its output pipe open; it appears for a few tests under Wine (presumed
++   wineserver lingering, not verified), is not a failure, and raising `leak-timeout` to 1 s did not remove it, so the
++   default is kept (documented in .config/nextest.toml and DL-006).
++3. Repeated runs for stability: native nextest 15/15 green; Wine x86_64 nextest (profile wine) 15/15 green.
++
++== CI install step ==
++`RUSTC_WRAPPER= RUSTFLAGS="-D warnings" cargo install cargo-nextest --locked --version 0.9.152 --root <scratch>` built and
++installed from source in 42 s on this 24-core host (the installed binary reports cargo-nextest 0.9.152). No prebuilt binary
++is downloaded by CI.
++
++== Not run ==
++CI itself (the install step and the `--profile ci` run on GitHub Actions, Linux and Windows, where the source build will
++take longer on a runner) cannot be run locally; the workflow YAML was only checked by reading the diff (no YAML linter
++available). Native Windows nextest not run. `cargo test` remains usable as a fallback; `just test` now requires
++cargo-nextest to be installed.
+### END DIFF

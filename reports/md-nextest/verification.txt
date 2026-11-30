@@ -1,0 +1,33 @@
+Task: md-nextest. Host: Linux x86_64, rustc 1.100.1 stable, cargo-nextest 0.9.152.
+Change: run tests under cargo-nextest. Files: Justfile (test, wine-test), .config/nextest.toml (new), .github/workflows/ci.yml
+(Linux and Windows jobs: `cargo install cargo-nextest --locked --version 0.9.152`, then `cargo nextest run --profile ci ...`), AGENTS.md / README.md / CHANGELOG.md
+(text), docs/extraction/DECISION_LOG.md (DL-006), STATUS.md. No Rust source changed.
+
+== Parity with the previous runner (same targets: --workspace --all-targets --all-features) ==
+cargo test (before):   295 tests passed, 0 failed, 0 ignored (sum of `test result` lines); doc tests: 3 passed.
+cargo nextest list:    313 tests = 295 non-benchmark + 18 benchmark ids (the memdiver-local Criterion targets run in test
+                       mode, one nextest test per benchmark id). 295 == 295, so no test was dropped.
+Doc tests: nextest does not run them; `just doc-test` (cargo test --doc) still runs 3, unchanged.
+
+== Commands on the exact tree being committed ==
+1. just ci (fmt-check, clippy --all-features -D warnings, `cargo nextest run --workspace --all-targets --all-features`,
+   `cargo test --doc`, docs, windows-check and windows-clippy for x86_64 and i686) -> exit 0.
+   nextest: "313 tests run: 313 passed, 0 skipped"; doc tests: 3 passed.
+2. just wine-test (both lines: `cargo nextest run --profile wine --workspace --all-targets --all-features --target <triple>`
+   with the unchanged Wine environment, runner and prefixes) -> exit 0.
+   x86_64: "304 tests run: 304 passed (2 leaky), 0 skipped".  i686: "305 tests run: 305 passed (2 leaky), 0 skipped".
+   "Leaky" is nextest's warning that a test left its output pipe open; it appears for a few tests under Wine (presumed
+   wineserver lingering, not verified), is not a failure, and raising `leak-timeout` to 1 s did not remove it, so the
+   default is kept (documented in .config/nextest.toml and DL-006).
+3. Repeated runs for stability: native nextest 15/15 green; Wine x86_64 nextest (profile wine) 15/15 green.
+
+== CI install step ==
+`RUSTC_WRAPPER= RUSTFLAGS="-D warnings" cargo install cargo-nextest --locked --version 0.9.152 --root <scratch>` built and
+installed from source in 42 s on this 24-core host (the installed binary reports cargo-nextest 0.9.152). No prebuilt binary
+is downloaded by CI.
+
+== Not run ==
+CI itself (the install step and the `--profile ci` run on GitHub Actions, Linux and Windows, where the source build will
+take longer on a runner) cannot be run locally; the workflow YAML was only checked by reading the diff (no YAML linter
+available). Native Windows nextest not run. `cargo test` remains usable as a fallback; `just test` now requires
+cargo-nextest to be installed.
