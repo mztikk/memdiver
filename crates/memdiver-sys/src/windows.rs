@@ -1947,32 +1947,66 @@ mod tests {
 
     #[test]
     fn a_second_hinted_local_claim_is_refused_not_moved() {
-        let base = allocate_local_at(None, 0x1000, Protection::READ | Protection::WRITE)
+        const RW: Protection = Protection::READ.union(Protection::WRITE);
+        // Another thread of this process (the harness runs tests in parallel
+        // threads) can take a just-freed range at any moment, so only the
+        // checks that do not depend on a range staying free are strict.
+        let base = allocate_local_at(None, 0x1000, RW)
             .expect("first allocation")
             .expect("an address");
         // The same hinted address is now taken: the claim must fail softly.
         assert!(matches!(
-            allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE),
+            allocate_local_at(Some(base), 0x1000, RW),
             Ok(None)
         ));
         // An unaligned hint over the taken range is refused too.
         assert!(matches!(
-            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
+            allocate_local_at(Some(base + 1), 0x1000, RW),
             Ok(None)
         ));
         free_local(base, 0x1000).expect("free");
-        // An unaligned hint over the now-free range rounds down and
-        // allocates at `base`; that is not the exact claim asked for, so the
-        // mapping must be released again and the hint refused.
-        assert!(matches!(
-            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
-            Ok(None)
-        ));
-        // Nothing is left behind: the exact claim succeeds again.
-        let reclaimed = allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE)
-            .expect("re-claim");
-        assert_eq!(reclaimed, Some(base));
-        free_local(base, 0x1000).expect("free");
+
+        // A free range: an unaligned hint rounds down and would allocate at
+        // the range's base; that is not the exact claim asked for, so the
+        // mapping must be released again and the hint refused. Another
+        // thread (a new test thread's stack, the heap) can take the range
+        // between the free and the re-claim, so a failed exact re-claim is
+        // only a failure when the mapping left at `base` is the one the
+        // refused hint made: a committed read/write region of one or two
+        // pages starting there (the unaligned range `base + 1 .. base + 0x1001`
+        // covers two pages). Anything else, such as a new test thread's
+        // 2 MiB stack, belongs to someone else and the step retries with a
+        // fresh range. A leak keeps that mapping in place, so it is caught
+        // on the attempt that leaked it, not masked by a later attempt.
+        let mut reclaimed = false;
+        for _ in 0..64 {
+            let base = allocate_local_at(None, 0x1000, RW)
+                .expect("allocation")
+                .expect("an address");
+            free_local(base, 0x1000).expect("free");
+            assert!(matches!(
+                allocate_local_at(Some(base + 1), 0x1000, RW),
+                Ok(None)
+            ));
+            // Nothing is left behind: the exact claim succeeds again.
+            if let Some(again) = allocate_local_at(Some(base), 0x1000, RW).expect("re-claim") {
+                assert_eq!(again, base);
+                free_local(again, 0x1000).expect("free");
+                reclaimed = true;
+                break;
+            }
+            let left_behind = local_regions().expect("regions").into_iter().any(|region| {
+                region.base == base && region.size <= 0x2000 && region.protection == RW
+            });
+            assert!(
+                !left_behind,
+                "the refused unaligned hint left its mapping at {base:#x} behind"
+            );
+        }
+        assert!(
+            reclaimed,
+            "no range could be re-claimed after an unaligned hint was refused"
+        );
     }
 
     #[test]

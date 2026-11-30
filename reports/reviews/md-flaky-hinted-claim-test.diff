@@ -1,0 +1,167 @@
+# review snapshot: md-flaky-hinted-claim-test
+# base commit: d061d2b1aa16c82ebb11f736714c4d11d8729f23
+# branch: main
+
+## changed files (status)
+M	STATUS.md
+M	crates/memdiver-sys/src/windows.rs
+A	reports/md-flaky-hinted-claim-test/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/STATUS.md b/STATUS.md
+index 9163abd..11d632f 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `18622d9` (`chore: prepare release 0.4.0`).
+-- Previous review task: `md-p7-release-prep` (APPROVED).
+-- Current task: `md-profiling-instrumentation` (post-P7, owner-requested): feature-flagged `profiling`/puffin scopes in the library crates (the `memdiver` facade only forwards the feature), `memdiver-local` benchmarks, MSRV 1.92 and `windows-sys` 0.61 (DL-005).
++- Previous pushed commit: `d061d2b` (`feat: add feature-flagged profiling scopes and memdiver-local benchmarks`).
++- Previous review task: `md-profiling-instrumentation` (APPROVED, seven rounds).
++- Current task: `md-flaky-hinted-claim-test` (post-P7, owner-requested): make the Windows `memdiver-sys` test `a_second_hinted_local_claim_is_refused_not_moved` race-tolerant. Test-only change; no rule changes.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready. DL-005 records two relaxations of AGENTS.md rules in this task: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/crates/memdiver-sys/src/windows.rs b/crates/memdiver-sys/src/windows.rs
+index cb7500b..c1add18 100644
+--- a/crates/memdiver-sys/src/windows.rs
++++ b/crates/memdiver-sys/src/windows.rs
+@@ -1947,32 +1947,66 @@ mod tests {
+ 
+     #[test]
+     fn a_second_hinted_local_claim_is_refused_not_moved() {
+-        let base = allocate_local_at(None, 0x1000, Protection::READ | Protection::WRITE)
++        const RW: Protection = Protection::READ.union(Protection::WRITE);
++        // Another thread of this process (the harness runs tests in parallel
++        // threads) can take a just-freed range at any moment, so only the
++        // checks that do not depend on a range staying free are strict.
++        let base = allocate_local_at(None, 0x1000, RW)
+             .expect("first allocation")
+             .expect("an address");
+         // The same hinted address is now taken: the claim must fail softly.
+         assert!(matches!(
+-            allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE),
++            allocate_local_at(Some(base), 0x1000, RW),
+             Ok(None)
+         ));
+         // An unaligned hint over the taken range is refused too.
+         assert!(matches!(
+-            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
++            allocate_local_at(Some(base + 1), 0x1000, RW),
+             Ok(None)
+         ));
+         free_local(base, 0x1000).expect("free");
+-        // An unaligned hint over the now-free range rounds down and
+-        // allocates at `base`; that is not the exact claim asked for, so the
+-        // mapping must be released again and the hint refused.
+-        assert!(matches!(
+-            allocate_local_at(Some(base + 1), 0x1000, Protection::READ | Protection::WRITE),
+-            Ok(None)
+-        ));
+-        // Nothing is left behind: the exact claim succeeds again.
+-        let reclaimed = allocate_local_at(Some(base), 0x1000, Protection::READ | Protection::WRITE)
+-            .expect("re-claim");
+-        assert_eq!(reclaimed, Some(base));
+-        free_local(base, 0x1000).expect("free");
++
++        // A free range: an unaligned hint rounds down and would allocate at
++        // the range's base; that is not the exact claim asked for, so the
++        // mapping must be released again and the hint refused. Another
++        // thread (a new test thread's stack, the heap) can take the range
++        // between the free and the re-claim, so a failed exact re-claim is
++        // only a failure when the mapping left at `base` is the one the
++        // refused hint made: a committed read/write region of one or two
++        // pages starting there (the unaligned range `base + 1 .. base + 0x1001`
++        // covers two pages). Anything else, such as a new test thread's
++        // 2 MiB stack, belongs to someone else and the step retries with a
++        // fresh range. A leak keeps that mapping in place, so it is caught
++        // on the attempt that leaked it, not masked by a later attempt.
++        let mut reclaimed = false;
++        for _ in 0..64 {
++            let base = allocate_local_at(None, 0x1000, RW)
++                .expect("allocation")
++                .expect("an address");
++            free_local(base, 0x1000).expect("free");
++            assert!(matches!(
++                allocate_local_at(Some(base + 1), 0x1000, RW),
++                Ok(None)
++            ));
++            // Nothing is left behind: the exact claim succeeds again.
++            if let Some(again) = allocate_local_at(Some(base), 0x1000, RW).expect("re-claim") {
++                assert_eq!(again, base);
++                free_local(again, 0x1000).expect("free");
++                reclaimed = true;
++                break;
++            }
++            let left_behind = local_regions().expect("regions").into_iter().any(|region| {
++                region.base == base && region.size <= 0x2000 && region.protection == RW
++            });
++            assert!(
++                !left_behind,
++                "the refused unaligned hint left its mapping at {base:#x} behind"
++            );
++        }
++        assert!(
++            reclaimed,
++            "no range could be re-claimed after an unaligned hint was refused"
++        );
+     }
+ 
+     #[test]
+diff --git a/reports/md-flaky-hinted-claim-test/verification.txt b/reports/md-flaky-hinted-claim-test/verification.txt
+new file mode 100644
+index 0000000..b8a892e
+--- /dev/null
++++ b/reports/md-flaky-hinted-claim-test/verification.txt
+@@ -0,0 +1,40 @@
++Task: md-flaky-hinted-claim-test (round 2, after review round 1 CHANGES_REQUIRED). Host: Linux x86_64, rustc 1.100.1 stable.
++Change: crates/memdiver-sys/src/windows.rs unit test a_second_hinted_local_claim_is_refused_not_moved only (no library
++code), plus STATUS.md and this record.
++
++Cause (inferred, partly observed): the test freed a range and then required the exact re-claim of that address to succeed.
++The harness runs the other memdiver-sys tests in parallel threads of one process; they allocate no regions themselves
++(checked: no other windows.rs unit test calls allocate_local_at/protect_local/local_regions). Observed: in a run with the
++leak mutation below, a debug dump showed a 2088960-byte read/write region (about 2 MiB, consistent with a new test
++thread's stack) sitting at the very base just freed by the test. That is evidence for address reuse by a thread stack;
++it was not captured in a failing unmutated run, so the mechanism is inferred. Failure rates before the fix: 6/40 on the
++unmodified baseline 18622d9, 10/40 and 3/20 on later trees; never alone (0/20) or with --test-threads=1 (0/20).
++
++Fix: steps that do not depend on a range staying free stay strict. In the free-range step (free a fresh range, refuse an
++unaligned hint on it, re-claim the exact base) a failed exact re-claim is only a test failure when the mapping left at
++that base is the one the refused hint made: a committed read/write region of at most two pages starting at the base
++(under Wine the unaligned range covers two pages). Anything else (for example a 2 MiB thread stack) is someone else's
++mapping and the step retries with a fresh range, up to 64 attempts, and the test still requires one successful re-claim.
++A leak is caught on the attempt that caused it (the leaked mapping persists and nobody else can free it), so a later lucky
++attempt cannot mask it.
++Residual risk: a competing allocation that is a committed RW region of at most two pages starting exactly at the freed
++base would be misread as a leak (false failure). It was not seen in the runs below.
++
++== Evidence (memdiver-sys unit-test .exe under Wine, the whole suite in parallel, as `cargo test` runs it) ==
++x86_64, fixed test: 0 failures in 150 runs (before the fix about 19% pooled). i686, fixed test: 0 failures in 100 runs.
++Mutation check on the final test: removing the `VirtualFree` of the moved mapping in allocate_local_at (a leak) makes the
++test FAIL in 30/30 parallel suite runs under Wine x86_64, each with the message "the refused unaligned hint left its
++mapping at ADDR behind" (the immediate, same-attempt detection). The production code was restored afterwards; no
++mutation remains in the tree (grep for MUTATION finds nothing).
++
++== Commands on the exact tree being committed (exit status, tests passed = sum of `test result: ok` lines) ==
++1. just ci (fmt-check, clippy --all-features -D warnings, tests, doc tests, docs, windows-check and windows-clippy for
++   x86_64 and i686) -> exit 0, tests passed: 298
++2. Wine x86_64 (the `just wine-test` line: WINEPREFIX=$PWD/target/wine-x64 WINEDEBUG=-all WINEDLLOVERRIDES=winevulkan=d
++   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test
++   --workspace --all-targets --all-features --target x86_64-pc-windows-gnu) -> exit 0, tests passed: 286
++3. Wine i686 (WINEPREFIX=$PWD/target/wine-wow64, CARGO_TARGET_I686_PC_WINDOWS_GNU_RUNNER=wine, --target
++   i686-pc-windows-gnu) -> exit 0, tests passed: 287
++
++== Not run ==
++Native Windows (Wine only). The Linux counterpart of this test (linux.rs) has no free-and-reclaim step and is unchanged.
+### END DIFF
