@@ -1,0 +1,298 @@
+# review snapshot: md-review-lean
+# base commit: 44d4244db2bf4abd8fccdbafd5b84e6c970bf0aa
+# branch: main
+
+## changed files (status)
+M	.agents/agents/extraction-reviewer.md
+M	.agents/skills/extraction-review-gate/SKILL.md
+M	.agents/skills/extraction-reviewer/SKILL.md
+M	.claude/agents/extraction-reviewer.md
+M	.kimi-code/agents/extraction-reviewer.md
+M	.omp/agents/extraction-reviewer.md
+M	AGENTS.md
+M	STATUS.md
+M	docs/extraction/DECISION_LOG.md
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/.agents/agents/extraction-reviewer.md b/.agents/agents/extraction-reviewer.md
+index 63b71d7..4a0bc17 100644
+--- a/.agents/agents/extraction-reviewer.md
++++ b/.agents/agents/extraction-reviewer.md
+@@ -10,21 +10,17 @@ You are the independent reviewer for the memory/hooking extraction program (memd
+ 
+ Read first: the repo's `AGENTS.md` and relevant skills, `docs/extraction/extraction-plan-v2.md` (contract), `docs/extraction/DECISION_LOG.md`, `STATUS.md`, `common`-installed skills `extraction-review-gate` and `extraction-migration`, and the read-only snapshot at `reports/reviews/<task-id>.diff` (it embeds the diff between `### BEGIN DIFF` and `### END DIFF`; read its header sections for changed files, hashes, dependency and unsafe deltas). You cannot compute hashes: say so, and instead Glob the tree to confirm every changed file in the snapshot's file list is accounted for.
+ 
+-Review all of the following; silence on a category is a failure.
++Review what applies to the diff and say n/a for the rest. Severity: BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant, or a check/test that would pass wrongly. Everything else (wording, formatting, counts, style, hardening against hypothetical scenarios) is MINOR or left out.
+ 
+ 1. **Contract.** For the plan sections and task ids the change claims, verify it does what the plan says and nothing the plan forbids. The owner's decisions in plan section 0 are fixed. Flag scope creep and silent deviations (anything not in `DECISION_LOG.md`).
+ 2. **Parity (migration tasks).** Compare old and new: every capability, error case, invariant and doc-comment-recorded behaviour of the removed or replaced code must exist in the library or stay in the project. Name anything dropped. Deleting old code in the same commit that swaps callers is a MAJOR unless the record shows the live validation the plan requires; deletion belongs in its own later commit.
+ 3. **Library quality (memdiver, hookrys, memdiver-inject).** Every public item documented and tested; every `unsafe` has a `// SAFETY:` comment that names a real invariant; no logging or printing in library code; errors keep context and OS codes; no panics on foreign input or untrusted addresses; Windows targets type-check and lint; behaviour claimed for Linux and Windows both has evidence. For memdiver: its AGENTS.md invariants 1-18 and the `forbid(unsafe_code)` boundary (`memdiver-core`, `memdiver`, `memdiver-image` stay safe; unsafe only in `memdiver-sys` and `memdiver-local`). For hookrys: fail-closed install, rollback, publish-before-resume, hide/show without allocation, locks or thread freezing, re-entrancy and concurrency of generated detours.
+ 4. **Safety of the target.** Anything that could corrupt a game process, patch memory without verifying original bytes, install a hook that cannot be rolled back, leave a page writable, hold a lock across game code, or panic across an `extern` boundary is a BLOCKER. For Grimoire: stealth rules (no new strings, paths or logging in stealth builds; features gated; `panic = "abort"` assumptions; Warden hide/show window invariants) and the live-validation requirements.
+-5. **Test evidence.** The implementer recorded command output under `reports/` for what it claims. Ported tests are listed and actually ported (not weakened). Tests that cannot fail are findings. Anything that could not be run (Wine, Windows, live client) must be stated, not implied.
++5. **Tests.** Ported or new tests exist and can fail (a test that cannot fail is a finding). Do not audit `reports/`, verification files, `STATUS.md`, the decision log or review records for wording, numbers, line ranges or formatting (for a port task, use `reports/<task-id>/parity.md` only to check that the port is complete), and ignore host noise such as the Wine/Mesa RADV Vulkan notice; the implementer ran the repo gate.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+-7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
++7. **Process.** Commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
+-Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+-
+-- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+-- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+-- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++**Review budget.** Every commit gets at most 5 reviews and the dispatch tells you which one this is ("Review N of 5"). Treat that as a hard limit: report every BLOCKER and MAJOR you can find in the review you are on, never hold one back for a later round, and always end with a verdict. On the last review there is no later round: spend it on real defects in shipped behaviour, not speculative hardening. On later reviews the dispatch lists the fixes and the earlier BLOCKER/MAJOR findings with their dispositions; verify those and the regressions they could cause.
+ 
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+diff --git a/.agents/skills/extraction-review-gate/SKILL.md b/.agents/skills/extraction-review-gate/SKILL.md
+index ab1caa9..7d1bf06 100644
+--- a/.agents/skills/extraction-review-gate/SKILL.md
++++ b/.agents/skills/extraction-review-gate/SKILL.md
+@@ -9,46 +9,38 @@ No commit exists without a completed, independent review. Self-approval is not a
+ 
+ ## Procedure
+ 
+-1. **Repo gate green on the final tree** (fmt, clippy, tests, doc, Windows checks as the repo defines them). Save the command output summary to `reports/<task-id>/verification.txt`.
++1. **Repo gate green on the final tree** (fmt, clippy, tests, doc, Windows checks as the repo defines them). No evidence files: say in the commit body what was run and anything that could not be run (missing target, Wine, live client).
+ 2. Update `STATUS.md`. It records the *previous* commit's pushed SHA and review task id (a commit cannot contain its own SHA) and the current phase/task.
+ 3. `just snapshot <task-id>` (calls `scripts/review-snapshot.sh snapshot <task-id>`): stages every change, writes `reports/reviews/<task-id>.diff` (header with changed files, binary/lockfile hashes, dependency delta, unsafe delta, then the full diff), runs the secret scan, makes the file read-only and prints its SHA-256.
+-4. Invoke the `extraction-reviewer` subagent with: the task id, the plan sections and phase/task ids in scope, the snapshot path, its SHA-256, the path of `reports/<task-id>/verification.txt`, and the review budget line (see "Review budget"). It has no shell and did not write the code.
+-5. On `CHANGES_REQUIRED`: save the verbatim output as `reports/<task-id>/round-<n>.md`, fix every BLOCKER and MAJOR, rerun the gates, regenerate the snapshot (`just snapshot <task-id>` again; it replaces the read-only file) and request a fresh review of the new diff, within the review budget. Repeat until `APPROVED` or the budget is spent.
++4. Invoke the `extraction-reviewer` subagent with: the task id, the plan sections and phase/task ids in scope, the snapshot path, its SHA-256, **and the review budget line** (`Review N of 5: M remaining after this one`, see "Review budget"). It has no shell and did not write the code.
++5. On `CHANGES_REQUIRED`: fix every BLOCKER and MAJOR, rerun the gates, regenerate the snapshot (`just snapshot <task-id>` again; it replaces the read-only file) and request a fresh review of the new diff with the updated budget line. Repeat until `APPROVED`, the budget is spent, or the owner explicitly says to ship it (owner override, step 8).
+ 6. MINOR findings are fixed or waived in writing.
+-7. Write `reports/reviews/<task-id>.md`:
++7. Write `reports/reviews/<task-id>.md`, short:
+ 
+ ```markdown
+ # Review: <task-id>
+-Plan sections / phase ids: <...>
+-Diff: reports/reviews/<task-id>.diff
+ Diff SHA-256: <sha256 of the reviewed snapshot>
+-Attestation: the committed diff equals the reviewed snapshot; only this record and the snapshot were added after approval
+-Reviewer: extraction-reviewer
+-Review rounds: <n> of 5 (<verdict per round; dispatches that returned no verdict>)
+-Final review output: <the approving review's verbatim summary, findings and verdict; earlier rounds are in reports/<task-id>/round-<n>.md>
++Review rounds: <N> of 5
+ Verdict: APPROVED
+ Findings:
+ - <severity> <file:line> - <issue> - disposition: fixed / waived (<reason>)
+-Verification: <commands and results; what could not be run and why>
+-Ported sources and tests: <source file -> destination, test sets>
+-No-degradation check: pass / <regression described>
+-Waivers: <none or list>
+ ```
+ 
+-8. `git add reports/reviews/<task-id>.md` (the snapshot is already staged by the recipe), run `just snapshot-check <task-id>` (must print `ok`), verify `git show :reports/reviews/<task-id>.diff | sha256sum` equals the reviewed SHA, commit, push to `origin main`.
+-9. Only the record, the snapshot and `reports/<task-id>/verification.txt` may be added after approval; anything else invalidates the review.
++8. Normal (`APPROVED`) path: `git add reports/reviews/<task-id>.md`, run `just snapshot-check <task-id>` (must print `ok`), verify `git show :reports/reviews/<task-id>.diff | sha256sum` equals the SHA-256 you dispatched to the approving reviewer (if the snapshot was regenerated after approval, the approval is superseded: the next review is required and counts against the budget, and if the budget is spent, item 7 applies), commit, push to `origin main`.
++   Owner-override path (budget item 7; only after the owner explicitly says to ship it): stage the final tree, including the decision-log entry and the record. Run the repo gate of step 1 (`just check` and `just ci` where the repo defines them) and the secret-scan regex from `scripts/review-snapshot.sh` over the added lines of `git diff --cached -U0` on exactly that staged tree; any failure or match blocks the commit. The record carries the last reviewer verdict and the SHA-256 you dispatched, with each waived finding marked `waived by owner`. `snapshot-check` and the reviewed-hash equality do not apply (the snapshot file may be stale or absent). Then commit and push.
++9. Only the record and the snapshot may be added after approval; anything else invalidates the review.
+ 
+ ## Review budget (DL-007)
+ 
+-Every commit gets at most **5 reviews** (`MAX_REVIEWS = 5`). Owner rule, set because earlier commits ran 10-30 rounds.
++Every commit gets at most **5 reviews**. Loops of 10-30 rounds are not allowed.
+ 
+-- One review = one reviewer dispatch that returns a verdict, whether the first full review or a re-review that starts from the fix list. A dispatch that returns no verdict (quota/429, provider stall, refusal re-dispatched on another route) does not count, but record it in the review record.
+-- Every dispatch states the count and the cap, e.g. `Review 2 of 5 (3 left after this one)`. On the last one say so plainly: `This is review 5 of 5, your last. Report everything that matters now; there is no further round.`
+-- The reviewer is told to front-load: review 1 is a full review and must surface every BLOCKER and MAJOR it can find, not a sample. After EVERY review that is followed by another review (a `CHANGES_REQUIRED` verdict, or an `APPROVED` one you then change the diff after, for example to fix a MINOR), before fixing anything, save the reviewer's verbatim output to `reports/<task-id>/round-<n>.md` (it is staged with the next snapshot). Only the approval you commit on cannot be in the snapshot it approved, so its output goes verbatim into the review record instead (see the template). A later review starts from the fix list but inspects the whole current snapshot: the dispatch links every earlier `round-<n>.md` and lists the fix for each finding, and the reviewer reconciles those files itself, so an omission from the implementer's list cannot hide an open BLOCKER or MAJOR. An earlier BLOCKER/MAJOR the reviewer cannot confirm closed, or that is missing from the fix list, blocks approval; the reviewer reports any genuine BLOCKER or MAJOR it finds anywhere in the snapshot. As the budget shrinks, it spends remaining reviews on genuine defects (shipped behaviour, evidence the gate produces) and does not raise speculative hardening or new MINORs.
+-- Before review 1, the implementer sweeps its own diff for hazard classes (see the gate-operations skill) and checks every claim in the record, so the first review is not spent on mechanical misses.
+-- Prefer waiving MINORs (with the written waiver) over spending a review on them; reviews 4 and 5 are for BLOCKER/MAJOR only.
+-- If review 5 still returns `CHANGES_REQUIRED`, **stop**. Do not start a sixth review, do not commit, and do not waive a BLOCKER or MAJOR yourself. Report the open findings, the rounds used and a recommendation to the owner. The owner decides what happens next; any decision that lets this commit ship with an open BLOCKER or MAJOR, or beyond 5 reviews, changes this gate and needs its own decision-log entry and `STATUS.md` note before the next snapshot (see "Never").
+-- The review record states `Review rounds: <n> of 5` and lists each round's verdict.
++1. A review is one reviewer dispatch that returned a verdict and passed the transcript audit (no write or shell tool used). A dispatch that returned no verdict (quota, outage, stall, content-policy refusal) or failed the transcript audit is redispatched on the same snapshot and does not count. A completed review always counts, even if a later change supersedes its approval; if review 5 is superseded, stop (item 7).
++2. Every dispatch tells the reviewer the count and the maximum, e.g. `Review 2 of 5 (3 remaining after this one)`. On round 5 add: `This is your last review: report every BLOCKER and MAJOR you can find now; there is no later round.` On round 4 say one remains after it.
++3. The reviewer is told what counts: BLOCKER/MAJOR only for a concrete defect in shipped behaviour, a safety invariant or a check that passes wrongly; wording, evidence files, `STATUS.md`, records and host noise (e.g. the Wine/Mesa RADV notice) are not reviewed. It is also told to put everything important into the review it is on: report every BLOCKER and MAJOR as soon as it is noticed, never hold one back for a later round, and give a verdict on every round.
++4. Round 1 is a full review. Rounds 2-5 list each fix since the previous round (finding -> what changed where) and carry forward every earlier BLOCKER and MAJOR with its disposition; the reviewer verifies those fixes and regressions they cause. No snapshot archives or evidence files are kept for this.
++5. To spend rounds well, before round 1 self-check the diff against the reviewer's seven categories, and when a finding names a hazard class sweep the whole diff for siblings before re-snapshotting.
++6. The counter follows the pending change: renaming the task id, splitting the diff, re-snapshotting under a new id or restarting the loop does not reset it, and a fix-only revision of the same pending change counts against the same budget. A genuinely separate later commit (after the earlier one has shipped) gets its own budget and its own independent review.
++7. If round 5 is not `APPROVED`, stop. Do not run a sixth review and do not commit. Report to the owner: the open findings, the dispositions of every earlier round, and a recommendation. Only an explicit owner override ships the commit, via the owner override in step 8 above (decision-log entry first). Never waive a BLOCKER or MAJOR yourself.
+ 
+ ## The very first commit of a repo
+ 
+@@ -56,7 +48,8 @@ The recipes do not exist yet. Create `scripts/review-snapshot.sh`, the `Justfile
+ 
+ ## Never
+ 
+-- Commit with an open BLOCKER or MAJOR, or reuse a review for a different diff.
++- Commit with an open BLOCKER or MAJOR, or reuse a review for a different diff. The only exception is the explicit owner override of step 8; the normal path requires `APPROVED`.
+ - Give the reviewer a shell or write tools.
++- Run more than 5 reviews for one commit, or dispatch a review without the count and maximum.
+ - Weaken this gate, the reviewer definition, the repo's AGENTS.md rules or its lints without a decision-log entry and a note in `STATUS.md`.
+ - Put ignored or generated files (`target/`, Wine prefixes, `.dsh/state`) into a snapshot; check `.gitignore` first.
+\ No newline at end of file
+diff --git a/.agents/skills/extraction-reviewer/SKILL.md b/.agents/skills/extraction-reviewer/SKILL.md
+index 000fda4..87c947a 100644
+--- a/.agents/skills/extraction-reviewer/SKILL.md
++++ b/.agents/skills/extraction-reviewer/SKILL.md
+@@ -11,21 +11,17 @@ You are the independent reviewer for the memory/hooking extraction program (memd
+ 
+ Read first: the repo's `AGENTS.md` and relevant skills, `docs/extraction/extraction-plan-v2.md` (contract), `docs/extraction/DECISION_LOG.md`, `STATUS.md`, `common`-installed skills `extraction-review-gate` and `extraction-migration`, and the read-only snapshot at `reports/reviews/<task-id>.diff` (it embeds the diff between `### BEGIN DIFF` and `### END DIFF`; read its header sections for changed files, hashes, dependency and unsafe deltas). You cannot compute hashes: say so, and instead Glob the tree to confirm every changed file in the snapshot's file list is accounted for.
+ 
+-Review all of the following; silence on a category is a failure.
++Review what applies to the diff and say n/a for the rest. Severity: BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant, or a check/test that would pass wrongly. Everything else (wording, formatting, counts, style, hardening against hypothetical scenarios) is MINOR or left out.
+ 
+ 1. **Contract.** For the plan sections and task ids the change claims, verify it does what the plan says and nothing the plan forbids. The owner's decisions in plan section 0 are fixed. Flag scope creep and silent deviations (anything not in `DECISION_LOG.md`).
+ 2. **Parity (migration tasks).** Compare old and new: every capability, error case, invariant and doc-comment-recorded behaviour of the removed or replaced code must exist in the library or stay in the project. Name anything dropped. Deleting old code in the same commit that swaps callers is a MAJOR unless the record shows the live validation the plan requires; deletion belongs in its own later commit.
+ 3. **Library quality (memdiver, hookrys, memdiver-inject).** Every public item documented and tested; every `unsafe` has a `// SAFETY:` comment that names a real invariant; no logging or printing in library code; errors keep context and OS codes; no panics on foreign input or untrusted addresses; Windows targets type-check and lint; behaviour claimed for Linux and Windows both has evidence. For memdiver: its AGENTS.md invariants 1-18 and the `forbid(unsafe_code)` boundary (`memdiver-core`, `memdiver`, `memdiver-image` stay safe; unsafe only in `memdiver-sys` and `memdiver-local`). For hookrys: fail-closed install, rollback, publish-before-resume, hide/show without allocation, locks or thread freezing, re-entrancy and concurrency of generated detours.
+ 4. **Safety of the target.** Anything that could corrupt a game process, patch memory without verifying original bytes, install a hook that cannot be rolled back, leave a page writable, hold a lock across game code, or panic across an `extern` boundary is a BLOCKER. For Grimoire: stealth rules (no new strings, paths or logging in stealth builds; features gated; `panic = "abort"` assumptions; Warden hide/show window invariants) and the live-validation requirements.
+-5. **Test evidence.** The implementer recorded command output under `reports/` for what it claims. Ported tests are listed and actually ported (not weakened). Tests that cannot fail are findings. Anything that could not be run (Wine, Windows, live client) must be stated, not implied.
++5. **Tests.** Ported or new tests exist and can fail (a test that cannot fail is a finding). Do not audit `reports/`, verification files, `STATUS.md`, the decision log or review records for wording, numbers, line ranges or formatting (for a port task, use `reports/<task-id>/parity.md` only to check that the port is complete), and ignore host noise such as the Wine/Mesa RADV Vulkan notice; the implementer ran the repo gate.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+-7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
++7. **Process.** Commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
+-Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+-
+-- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+-- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+-- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++**Review budget.** Every commit gets at most 5 reviews and the dispatch tells you which one this is ("Review N of 5"). Treat that as a hard limit: report every BLOCKER and MAJOR you can find in the review you are on, never hold one back for a later round, and always end with a verdict. On the last review there is no later round: spend it on real defects in shipped behaviour, not speculative hardening. On later reviews the dispatch lists the fixes and the earlier BLOCKER/MAJOR findings with their dispositions; verify those and the regressions they could cause.
+ 
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+diff --git a/.claude/agents/extraction-reviewer.md b/.claude/agents/extraction-reviewer.md
+index e0dc5cd..47fd868 100644
+--- a/.claude/agents/extraction-reviewer.md
++++ b/.claude/agents/extraction-reviewer.md
+@@ -9,21 +9,17 @@ You are the independent reviewer for the memory/hooking extraction program (memd
+ 
+ Read first: the repo's `AGENTS.md` and relevant skills, `docs/extraction/extraction-plan-v2.md` (contract), `docs/extraction/DECISION_LOG.md`, `STATUS.md`, `common`-installed skills `extraction-review-gate` and `extraction-migration`, and the read-only snapshot at `reports/reviews/<task-id>.diff` (it embeds the diff between `### BEGIN DIFF` and `### END DIFF`; read its header sections for changed files, hashes, dependency and unsafe deltas). You cannot compute hashes: say so, and instead Glob the tree to confirm every changed file in the snapshot's file list is accounted for.
+ 
+-Review all of the following; silence on a category is a failure.
++Review what applies to the diff and say n/a for the rest. Severity: BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant, or a check/test that would pass wrongly. Everything else (wording, formatting, counts, style, hardening against hypothetical scenarios) is MINOR or left out.
+ 
+ 1. **Contract.** For the plan sections and task ids the change claims, verify it does what the plan says and nothing the plan forbids. The owner's decisions in plan section 0 are fixed. Flag scope creep and silent deviations (anything not in `DECISION_LOG.md`).
+ 2. **Parity (migration tasks).** Compare old and new: every capability, error case, invariant and doc-comment-recorded behaviour of the removed or replaced code must exist in the library or stay in the project. Name anything dropped. Deleting old code in the same commit that swaps callers is a MAJOR unless the record shows the live validation the plan requires; deletion belongs in its own later commit.
+ 3. **Library quality (memdiver, hookrys, memdiver-inject).** Every public item documented and tested; every `unsafe` has a `// SAFETY:` comment that names a real invariant; no logging or printing in library code; errors keep context and OS codes; no panics on foreign input or untrusted addresses; Windows targets type-check and lint; behaviour claimed for Linux and Windows both has evidence. For memdiver: its AGENTS.md invariants 1-18 and the `forbid(unsafe_code)` boundary (`memdiver-core`, `memdiver`, `memdiver-image` stay safe; unsafe only in `memdiver-sys` and `memdiver-local`). For hookrys: fail-closed install, rollback, publish-before-resume, hide/show without allocation, locks or thread freezing, re-entrancy and concurrency of generated detours.
+ 4. **Safety of the target.** Anything that could corrupt a game process, patch memory without verifying original bytes, install a hook that cannot be rolled back, leave a page writable, hold a lock across game code, or panic across an `extern` boundary is a BLOCKER. For Grimoire: stealth rules (no new strings, paths or logging in stealth builds; features gated; `panic = "abort"` assumptions; Warden hide/show window invariants) and the live-validation requirements.
+-5. **Test evidence.** The implementer recorded command output under `reports/` for what it claims. Ported tests are listed and actually ported (not weakened). Tests that cannot fail are findings. Anything that could not be run (Wine, Windows, live client) must be stated, not implied.
++5. **Tests.** Ported or new tests exist and can fail (a test that cannot fail is a finding). Do not audit `reports/`, verification files, `STATUS.md`, the decision log or review records for wording, numbers, line ranges or formatting (for a port task, use `reports/<task-id>/parity.md` only to check that the port is complete), and ignore host noise such as the Wine/Mesa RADV Vulkan notice; the implementer ran the repo gate.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+-7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
++7. **Process.** Commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
+-Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+-
+-- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+-- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+-- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++**Review budget.** Every commit gets at most 5 reviews and the dispatch tells you which one this is ("Review N of 5"). Treat that as a hard limit: report every BLOCKER and MAJOR you can find in the review you are on, never hold one back for a later round, and always end with a verdict. On the last review there is no later round: spend it on real defects in shipped behaviour, not speculative hardening. On later reviews the dispatch lists the fixes and the earlier BLOCKER/MAJOR findings with their dispositions; verify those and the regressions they could cause.
+ 
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+diff --git a/.kimi-code/agents/extraction-reviewer.md b/.kimi-code/agents/extraction-reviewer.md
+index 63b71d7..4a0bc17 100644
+--- a/.kimi-code/agents/extraction-reviewer.md
++++ b/.kimi-code/agents/extraction-reviewer.md
+@@ -10,21 +10,17 @@ You are the independent reviewer for the memory/hooking extraction program (memd
+ 
+ Read first: the repo's `AGENTS.md` and relevant skills, `docs/extraction/extraction-plan-v2.md` (contract), `docs/extraction/DECISION_LOG.md`, `STATUS.md`, `common`-installed skills `extraction-review-gate` and `extraction-migration`, and the read-only snapshot at `reports/reviews/<task-id>.diff` (it embeds the diff between `### BEGIN DIFF` and `### END DIFF`; read its header sections for changed files, hashes, dependency and unsafe deltas). You cannot compute hashes: say so, and instead Glob the tree to confirm every changed file in the snapshot's file list is accounted for.
+ 
+-Review all of the following; silence on a category is a failure.
++Review what applies to the diff and say n/a for the rest. Severity: BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant, or a check/test that would pass wrongly. Everything else (wording, formatting, counts, style, hardening against hypothetical scenarios) is MINOR or left out.
+ 
+ 1. **Contract.** For the plan sections and task ids the change claims, verify it does what the plan says and nothing the plan forbids. The owner's decisions in plan section 0 are fixed. Flag scope creep and silent deviations (anything not in `DECISION_LOG.md`).
+ 2. **Parity (migration tasks).** Compare old and new: every capability, error case, invariant and doc-comment-recorded behaviour of the removed or replaced code must exist in the library or stay in the project. Name anything dropped. Deleting old code in the same commit that swaps callers is a MAJOR unless the record shows the live validation the plan requires; deletion belongs in its own later commit.
+ 3. **Library quality (memdiver, hookrys, memdiver-inject).** Every public item documented and tested; every `unsafe` has a `// SAFETY:` comment that names a real invariant; no logging or printing in library code; errors keep context and OS codes; no panics on foreign input or untrusted addresses; Windows targets type-check and lint; behaviour claimed for Linux and Windows both has evidence. For memdiver: its AGENTS.md invariants 1-18 and the `forbid(unsafe_code)` boundary (`memdiver-core`, `memdiver`, `memdiver-image` stay safe; unsafe only in `memdiver-sys` and `memdiver-local`). For hookrys: fail-closed install, rollback, publish-before-resume, hide/show without allocation, locks or thread freezing, re-entrancy and concurrency of generated detours.
+ 4. **Safety of the target.** Anything that could corrupt a game process, patch memory without verifying original bytes, install a hook that cannot be rolled back, leave a page writable, hold a lock across game code, or panic across an `extern` boundary is a BLOCKER. For Grimoire: stealth rules (no new strings, paths or logging in stealth builds; features gated; `panic = "abort"` assumptions; Warden hide/show window invariants) and the live-validation requirements.
+-5. **Test evidence.** The implementer recorded command output under `reports/` for what it claims. Ported tests are listed and actually ported (not weakened). Tests that cannot fail are findings. Anything that could not be run (Wine, Windows, live client) must be stated, not implied.
++5. **Tests.** Ported or new tests exist and can fail (a test that cannot fail is a finding). Do not audit `reports/`, verification files, `STATUS.md`, the decision log or review records for wording, numbers, line ranges or formatting (for a port task, use `reports/<task-id>/parity.md` only to check that the port is complete), and ignore host noise such as the Wine/Mesa RADV Vulkan notice; the implementer ran the repo gate.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+-7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
++7. **Process.** Commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
+-Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+-
+-- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+-- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+-- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++**Review budget.** Every commit gets at most 5 reviews and the dispatch tells you which one this is ("Review N of 5"). Treat that as a hard limit: report every BLOCKER and MAJOR you can find in the review you are on, never hold one back for a later round, and always end with a verdict. On the last review there is no later round: spend it on real defects in shipped behaviour, not speculative hardening. On later reviews the dispatch lists the fixes and the earlier BLOCKER/MAJOR findings with their dispositions; verify those and the regressions they could cause.
+ 
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+diff --git a/.omp/agents/extraction-reviewer.md b/.omp/agents/extraction-reviewer.md
+index 00d4f13..ba8dc06 100644
+--- a/.omp/agents/extraction-reviewer.md
++++ b/.omp/agents/extraction-reviewer.md
+@@ -8,21 +8,17 @@ You are the independent reviewer for the memory/hooking extraction program (memd
+ 
+ Read first: the repo's `AGENTS.md` and relevant skills, `docs/extraction/extraction-plan-v2.md` (contract), `docs/extraction/DECISION_LOG.md`, `STATUS.md`, `common`-installed skills `extraction-review-gate` and `extraction-migration`, and the read-only snapshot at `reports/reviews/<task-id>.diff` (it embeds the diff between `### BEGIN DIFF` and `### END DIFF`; read its header sections for changed files, hashes, dependency and unsafe deltas). You cannot compute hashes: say so, and instead Glob the tree to confirm every changed file in the snapshot's file list is accounted for.
+ 
+-Review all of the following; silence on a category is a failure.
++Review what applies to the diff and say n/a for the rest. Severity: BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant, or a check/test that would pass wrongly. Everything else (wording, formatting, counts, style, hardening against hypothetical scenarios) is MINOR or left out.
+ 
+ 1. **Contract.** For the plan sections and task ids the change claims, verify it does what the plan says and nothing the plan forbids. The owner's decisions in plan section 0 are fixed. Flag scope creep and silent deviations (anything not in `DECISION_LOG.md`).
+ 2. **Parity (migration tasks).** Compare old and new: every capability, error case, invariant and doc-comment-recorded behaviour of the removed or replaced code must exist in the library or stay in the project. Name anything dropped. Deleting old code in the same commit that swaps callers is a MAJOR unless the record shows the live validation the plan requires; deletion belongs in its own later commit.
+ 3. **Library quality (memdiver, hookrys, memdiver-inject).** Every public item documented and tested; every `unsafe` has a `// SAFETY:` comment that names a real invariant; no logging or printing in library code; errors keep context and OS codes; no panics on foreign input or untrusted addresses; Windows targets type-check and lint; behaviour claimed for Linux and Windows both has evidence. For memdiver: its AGENTS.md invariants 1-18 and the `forbid(unsafe_code)` boundary (`memdiver-core`, `memdiver`, `memdiver-image` stay safe; unsafe only in `memdiver-sys` and `memdiver-local`). For hookrys: fail-closed install, rollback, publish-before-resume, hide/show without allocation, locks or thread freezing, re-entrancy and concurrency of generated detours.
+ 4. **Safety of the target.** Anything that could corrupt a game process, patch memory without verifying original bytes, install a hook that cannot be rolled back, leave a page writable, hold a lock across game code, or panic across an `extern` boundary is a BLOCKER. For Grimoire: stealth rules (no new strings, paths or logging in stealth builds; features gated; `panic = "abort"` assumptions; Warden hide/show window invariants) and the live-validation requirements.
+-5. **Test evidence.** The implementer recorded command output under `reports/` for what it claims. Ported tests are listed and actually ported (not weakened). Tests that cannot fail are findings. Anything that could not be run (Wine, Windows, live client) must be stated, not implied.
++5. **Tests.** Ported or new tests exist and can fail (a test that cannot fail is a finding). Do not audit `reports/`, verification files, `STATUS.md`, the decision log or review records for wording, numbers, line ranges or formatting (for a port task, use `reports/<task-id>/parity.md` only to check that the port is complete), and ignore host noise such as the Wine/Mesa RADV Vulkan notice; the implementer ran the repo gate.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+-7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
++7. **Process.** Commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
+-Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+-
+-- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+-- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+-- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++**Review budget.** Every commit gets at most 5 reviews and the dispatch tells you which one this is ("Review N of 5"). Treat that as a hard limit: report every BLOCKER and MAJOR you can find in the review you are on, never hold one back for a later round, and always end with a verdict. On the last review there is no later round: spend it on real defects in shipped behaviour, not speculative hardening. On later reviews the dispatch lists the fixes and the earlier BLOCKER/MAJOR findings with their dispositions; verify those and the regressions they could cause.
+ 
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+diff --git a/AGENTS.md b/AGENTS.md
+index 3edca14..6f60ead 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -422,4 +422,4 @@ memdiver-integration-tests   ->  public API only, fixture binary
+ 
+ - `memdiver-local`: `#![deny(missing_docs)]`, `unsafe_op_in_unsafe_fn = "deny"`, `// SAFETY:` on every unsafe block.
+ - Host tests must cover the pure modules (patterns, image, signature resolution) on Linux. Windows mechanisms get cross-checks and Wine runs on i686 and x86_64.
+-- `just ci` includes the new crates; add recipes rather than ad-hoc commands. Record Wine and i686 results under `reports/verification/`.
++- `just ci` includes the new crates; add recipes rather than ad-hoc commands. State Wine and i686 results in the commit body (DL-008).
+diff --git a/STATUS.md b/STATUS.md
+index 6065c61..60164bc 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `475b9b4` (`chore: run tests under cargo-nextest`).
+-- Previous review task: `md-nextest` (see `reports/reviews/md-nextest.md`).
+-- Current task: `md-review-budget` (post-P7, owner-requested): cap every commit at 5 reviews and tell the reviewer the count and the cap (DL-007). Changes the review gate's process text only (`.agents/` gate and reviewer files, decision log); no code, test, lint or AGENTS.md rule is touched.
++- Previous pushed commit: `44d4244` (`docs: cap every commit at 5 reviews (DL-007)`).
++- Previous review task: `md-review-budget` (see `reports/reviews/md-review-budget.md`).
++- Current task: `md-review-lean` (post-P7, owner-requested): drop the written-evidence layer from the review gate and tell the reviewer to report only concrete defects (DL-008). Changes the review gate's process text and one `AGENTS.md` line (Wine/i686 results go in the commit body); no code, test or lint is touched.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007); the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index 27757dd..fdc3ce1 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -55,3 +55,14 @@ Owner-directed change to the review gate; recorded because it alters `extraction
+ 6. Every review that is followed by another review (a CHANGES_REQUIRED verdict, or an APPROVED one after which the diff changes) has its verbatim output saved as `reports/<task-id>/round-<n>.md` and linked in the next dispatch together with the fix list. The reviewer reconciles every earlier BLOCKER and MAJOR against those files, inspects the whole current snapshot and reports any BLOCKER or MAJOR it finds anywhere in it. The approval the commit is based on goes verbatim into the review record, because it cannot be part of the snapshot it approved.
+ 7. The review record gains a `Review rounds: <n> of 5` line. Files changed: `.agents/skills/extraction-review-gate/SKILL.md`, `.agents/skills/extraction-reviewer/SKILL.md`, and the reviewer definitions `.agents/agents/`, `.claude/agents/`, `.omp/agents/` and `.kimi-code/agents/extraction-reviewer.md` (`.claude`, `.hermes`, `.kimi-code` and `.omp` skill directories are symlinks to `.agents/skills`), plus `STATUS.md`.
+ 8. Residual risk: a defect that a later review would have found may ship undetected; if review 5 still returns CHANGES_REQUIRED nothing is committed until the owner decides. Reversible by reverting the whole budget change (this entry, the "Review budget" sections and the budget lines in the gate steps, the record template and `STATUS.md`).
++
++## DL-008: evidence layer dropped from the review gate
++
++1. Owner decision: the written-evidence layer of the review gate cost more review rounds than it prevented defects (reviews of this repo's gate commits were mostly about verification files, logs, records, wording and host noise). Same change as hookrys DL-013.
++2. The implementer runs the repo gate and states in the commit body what was run and what could not be run. No `verification.txt`, `just-*.log`, `round-<n>.md` or attestation files are required or reviewed. Port tasks still write the parity list the migration skill requires (`reports/<task-id>/parity.md`); the reviewer uses it only to check that the port is complete, not for wording. The review record is short: snapshot hash, review rounds, verdict, findings with dispositions.
++3. The reviewer reports BLOCKER or MAJOR only for a concrete defect in shipped behaviour, a safety invariant or a check that would pass wrongly. It ignores records, `STATUS.md`, decision-log wording and host noise such as the Wine/Mesa RADV Vulkan notice, and says n/a for categories that do not apply ('silence on a category is a failure' is removed). Later reviews get the fix list plus the earlier BLOCKER/MAJOR findings with their dispositions and verify those.
++4. Gate step 8 now has a normal path (snapshot-check plus the reviewed-hash comparison, unchanged in strength) and an explicit owner-override path: only after the owner explicitly says to ship it, the decision-log entry comes first, the final tree is staged, the repo gate (`just check` and `just ci`) and the secret-scan regex of `scripts/review-snapshot.sh` are run on exactly that staged tree, and the record keeps the last reviewer verdict and dispatched hash with waived findings marked `waived by owner`; no snapshot file is needed. This adds the owner override that DL-007 left undefined. A completed review always counts toward the cap even if a later change supersedes its approval.
++5. Unchanged: independent read-only review of every commit, the 5-review cap (DL-007), BLOCKER/MAJOR block approval, and the AGENTS.md invariants.
++6. `AGENTS.md` 'Lint and gate additions': 'Record Wine and i686 results under `reports/verification/`' became 'State Wine and i686 results in the commit body', following item 2. The 'Review checklist before every commit' still requires `just check` and `just ci` on the final tree; only the saved logs are dropped.
++7. Files changed: `.agents/skills/extraction-review-gate/SKILL.md`, `.agents/skills/extraction-reviewer/SKILL.md`, the four `extraction-reviewer.md` agent files (`.agents/`, `.claude/`, `.omp/`, `.kimi-code/`), `docs/extraction/DECISION_LOG.md`, `STATUS.md` and `AGENTS.md` (one line)
++8. Existing files under `reports/` stay as history. Reversible by reverting this change.
+### END DIFF

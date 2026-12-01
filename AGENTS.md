@@ -422,4 +422,4 @@ memdiver-integration-tests   ->  public API only, fixture binary
 
 - `memdiver-local`: `#![deny(missing_docs)]`, `unsafe_op_in_unsafe_fn = "deny"`, `// SAFETY:` on every unsafe block.
 - Host tests must cover the pure modules (patterns, image, signature resolution) on Linux. Windows mechanisms get cross-checks and Wine runs on i686 and x86_64.
-- `just ci` includes the new crates; add recipes rather than ad-hoc commands. Record Wine and i686 results under `reports/verification/`.
+- `just ci` includes the new crates; add recipes rather than ad-hoc commands. State Wine and i686 results in the commit body (DL-008).
