@@ -1,0 +1,23 @@
+Task: md-review-budget. Host: Linux x86_64, rustc 1.100.1 stable.
+Change: cap every commit at 5 reviews and tell the reviewer the count and the cap (DL-007).
+Files: .agents/skills/extraction-review-gate/SKILL.md, .agents/skills/extraction-reviewer/SKILL.md, the four reviewer
+definitions (.agents, .claude, .omp, .kimi-code /agents/extraction-reviewer.md), docs/extraction/DECISION_LOG.md (DL-007),
+STATUS.md, reports/md-review-budget/. No Rust source, test, lint, CI, Justfile, script or AGENTS.md change.
+
+Starting state: reports/md-review-budget/start-state.txt (HEAD 475b9b4, equal to origin/main; the first five modified files
+of the final change were already in the worktree when it was captured; STATUS.md was edited afterwards to name this task).
+Reviewer output per round, verbatim: reports/md-review-budget/round-1.md, round-2.md, round-3.md, round-4.md.
+
+== Commands on the final tree (no file edited after these runs; raw output, host paths normalized to <repo> and ~) ==
+1. `just check` -> reports/md-review-budget/just-check.log, "exit=0" on its last line. It ran: cargo fmt --check; cargo
+   clippy --workspace --all-targets --all-features -D warnings; cargo nextest run (Summary line 323: "313 tests run: 313
+   passed, 0 skipped"); cargo test --workspace --doc --all-features (five Doc-tests suites, passed counts 1, 1, 1, 0, 0 =
+   3 doc tests); cargo doc with RUSTDOCFLAGS="-D warnings".
+2. `just ci` -> reports/md-review-budget/just-ci.log, "exit=0" on its last line. It ran the same `check` steps (nextest
+   Summary line 323: "313 tests run: 313 passed, 0 skipped"; same five doc-test suites) and then cargo check and cargo
+   clippy -D warnings for x86_64-pc-windows-gnu and i686-pc-windows-gnu.
+Builds were incremental (nothing in Rust changed), so cargo prints "Finished" quickly; the 313 tests did run.
+
+== Not run ==
+just wine-test (no Rust or runtime behaviour changed). CI on GitHub Actions. `just snapshot-check md-review-budget` runs
+at commit time, after the review record is staged.

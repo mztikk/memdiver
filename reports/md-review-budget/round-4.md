@@ -1,0 +1,12 @@
+# Round 4 of 5 (snapshot sha256 da44c6d3c4eec499780a4f68b7e96406b39a549cd47e090b881e308b0ad52538)
+
+Reviewer output, verbatim.
+
+**Summary — Review 4 of 5.** I inspected the complete embedded diff and confirmed all 15 listed paths exist. I could not recompute the SHA-256 or verify the live Git index with read-only tools. The snapshot changes review procedure and evidence only, not library behavior, target safety, or quality checks. Both gate logs show exit 0, 313 nextest passes, and 3 doctest passes; `just ci` also shows check and Clippy passing for both Windows targets. I reconciled rounds 1–3: the final approval now belongs in the excluded review record, and removing the override procedure resolves its conflict with the blocking gate. Two process defects remain.
+
+**Findings**
+
+- **MAJOR — Real defect — `.agents/skills/extraction-review-gate/SKILL.md:17,28,47–49`; `.agents/agents/extraction-reviewer.md:26`; `docs/extraction/DECISION_LOG.md:55`.** A non-final `APPROVED` round has no defined place in the next dispatch. The gate still permits fixing a MINOR instead of waiving it; if that changes the reviewed diff, another review is required. The reviewer definitions require a verbatim file for every earlier round, but the gate only provides one for `CHANGES_REQUIRED`. This is a real workflow: `reports/reviews/md-p7-release-prep.md:6–11` records an approving round followed by a confirmation round. **Required fix:** Save and link every verdict that is followed by another review, including a superseded approval. Put only the approval used to commit in the final record. Align the gate skill, reviewer definitions, and DL-007.
+- **MAJOR — Real evidence gap — `.agents/skills/extraction-review-gate/SKILL.md:14–16,47`; `.agents/agents/extraction-reviewer.md:26`.** The scoped reviewer must confirm that nothing changed outside the listed fixes, but the gate replaces the previous snapshot and does not require providing a preserved copy. This dispatch supplied round 3’s findings and hash, not the snapshot itself. I could inspect the entire current diff, but neither a findings summary nor a hash establishes what changed between rounds. **Required fix:** Before replacing a snapshot, retain a read-only copy and give the next reviewer its path and hash alongside the fix list. For the final dispatch, supply the preserved round-4 snapshot and recover round 3’s snapshot so the omitted comparison can be checked.
+
+VERDICT: CHANGES_REQUIRED

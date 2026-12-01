@@ -1,0 +1,369 @@
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+cargo nextest run --workspace --all-targets --all-features
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+────────────
+ Nextest run ID 49f86a71-5779-4bdb-b9bd-6560d7315dea with nextest profile: default
+    Starting 313 tests across 24 binaries
+        PASS [   0.003s] (  1/313) memdiver-core error::tests::unsupported_display_mentions_platform
+        PASS [   0.003s] (  2/313) memdiver-core address::tests::checked_arithmetic_reports_overflow
+        PASS [   0.003s] (  3/313) memdiver-core address::tests::checked_host_width_conversions_reject_truncation
+        PASS [   0.003s] (  4/313) memdiver-core error::tests::alloc_error_preserves_length
+        PASS [   0.003s] (  5/313) memdiver-core allocation::tests::freed_allocations_do_not_release_twice
+        PASS [   0.003s] (  6/313) memdiver-core allocation::tests::covered_detects_overlaps_with_committed_ranges
+        PASS [   0.003s] (  7/313) memdiver-core allocation::tests::near_search_refuses_when_every_hint_is_taken
+        PASS [   0.003s] (  8/313) memdiver-core allocation::tests::near_search_returns_the_first_successful_attempt
+        PASS [   0.004s] (  9/313) memdiver-core allocation::tests::near_hints_start_closest_and_alternate_sides
+        PASS [   0.004s] ( 10/313) memdiver-core allocation::tests::near_search_skips_hints_outside_the_application_range
+        PASS [   0.004s] ( 11/313) memdiver-core address::tests::formats_as_hex
+        PASS [   0.004s] ( 12/313) memdiver-core allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero
+        PASS [   0.004s] ( 13/313) memdiver-core error::tests::policy_and_module_errors_carry_context
+        PASS [   0.004s] ( 14/313) memdiver-core error::tests::code_write_error_keeps_both_failures_and_context
+        PASS [   0.004s] ( 15/313) memdiver-core exports::tests::corrupt_pe_export_directory_is_an_error
+        PASS [   0.004s] ( 16/313) memdiver-core exports::tests::rebases_dynamic_elf_symbols
+        PASS [   0.004s] ( 17/313) memdiver-core exports::tests::malformed_pe_keeps_the_image_parser_source
+        PASS [   0.005s] ( 18/313) memdiver-core error::tests::display_includes_context
+        PASS [   0.005s] ( 19/313) memdiver-core exports::tests::duplicate_module_names_are_ambiguous
+        PASS [   0.005s] ( 20/313) memdiver-core address::tests::converts_from_numeric_types
+        PASS [   0.003s] ( 21/313) memdiver-core module::tests::containment_is_half_open
+        PASS [   0.006s] ( 22/313) memdiver-core exports::tests::prefers_the_default_symbol_version
+        PASS [   0.004s] ( 23/313) memdiver-core exports::tests::skips_pe_forwarders_and_ordinal_only_exports
+        PASS [   0.004s] ( 24/313) memdiver-core module::tests::unique_module_reports_ambiguity
+        PASS [   0.007s] ( 25/313) memdiver-core exports::tests::rebases_pe_export_rvas
+        PASS [   0.004s] ( 26/313) memdiver-core module::tests::containment_skips_span_gaps
+        PASS [   0.004s] ( 27/313) memdiver-core module::tests::map_finds_modules_by_address
+        PASS [   0.004s] ( 28/313) memdiver-core pattern::tests::detects_all_wildcard_patterns
+        PASS [   0.003s] ( 29/313) memdiver-core pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token
+        PASS [   0.008s] ( 30/313) memdiver-core exports::tests::malformed_formats_keep_the_parser_source
+        PASS [   0.005s] ( 31/313) memdiver-core module::tests::exposes_properties
+        PASS [   0.003s] ( 32/313) memdiver-core pattern::tests::parses_exact_and_wildcard_bytes
+        PASS [   0.005s] ( 33/313) memdiver-core memory::tests::default_is_readable_handles_empty_and_overflowing_ranges
+        PASS [   0.004s] ( 34/313) memdiver-core pattern::tests::matching_checks_offsets_and_overflow
+        PASS [   0.004s] ( 35/313) memdiver-core pattern::tests::options_are_chainable
+        PASS [   0.004s] ( 36/313) memdiver-core pattern::tests::finds_overlapping_matches
+        PASS [   0.004s] ( 37/313) memdiver-core pattern::tests::lone_question_mark_is_a_full_wildcard
+        PASS [   0.005s] ( 38/313) memdiver-core pattern::tests::optimized_scanner_agrees_with_naive_scanner
+        PASS [   0.005s] ( 39/313) memdiver-core pattern::tests::exact_constructors_round_trip
+        PASS [   0.003s] ( 40/313) memdiver-core process::tests::unavailable_names_are_never_verified
+        PASS [   0.008s] ( 41/313) memdiver-core memory::tests::memory_is_object_safe
+        PASS [   0.003s] ( 42/313) memdiver-core process::tests::process_is_send_and_sync
+        PASS [   0.003s] ( 43/313) memdiver-core process::tests::identity_must_match_exactly
+        PASS [   0.003s] ( 44/313) memdiver-core process::tests::write_code_cache_coherence_guarantee_applies_on_x86
+        PASS [   0.003s] ( 45/313) memdiver-core pointer::tests::pointer_width_bytes
+        PASS [   0.003s] ( 46/313) memdiver-core process::tests::access_levels_report_writability
+        PASS [   0.003s] ( 47/313) memdiver-core process::tests::detects_short_reads_and_writes
+        PASS [   0.003s] ( 48/313) memdiver-core process_info::tests::matches_executable_file_name
+        PASS [   0.004s] ( 49/313) memdiver-core pointer::tests::pointer_addition_respects_target_width
+        PASS [   0.005s] ( 50/313) memdiver-core pattern::tests::wildcard_only_patterns_match_everywhere
+        PASS [   0.006s] ( 51/313) memdiver-core pattern::tests::unique_search_reports_missing_and_exact_ambiguity
+        PASS [   0.004s] ( 52/313) memdiver-core process::tests::validates_address_ranges
+        PASS [   0.004s] ( 53/313) memdiver-core process_info::tests::matches_name_using_platform_case_rules
+        PASS [   0.003s] ( 54/313) memdiver-core region::tests::containment_is_half_open
+        PASS [   0.004s] ( 55/313) memdiver-core process_info::tests::exposes_fields
+        PASS [   0.004s] ( 56/313) memdiver-core region::tests::end_saturates_at_address_space_limit
+        PASS [   0.003s] ( 57/313) memdiver-core scan::tests::finds_pattern_with_leading_wildcard
+        PASS [   0.004s] ( 58/313) memdiver-core scan::tests::all_wildcard_pattern_matches_every_start
+        PASS [   0.003s] ( 59/313) memdiver-core scan::tests::scan_ranges_merge_adjacent_readable_regions
+        PASS [   0.004s] ( 60/313) memdiver-core region::tests::map_finds_regions_by_address
+        PASS [   0.004s] ( 61/313) memdiver-core scan::tests::scan_ranges_clip_to_a_module_before_merging
+        PASS [   0.003s] ( 62/313) memdiver-core signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands
+        PASS [   0.004s] ( 63/313) memdiver-core scan::tests::matches_overlapping_occurrences
+        PASS [   0.003s] ( 64/313) memdiver-core scan::tests::skips_failed_chunk_reads
+        PASS [   0.004s] ( 65/313) memdiver-core scan::tests::respects_alignment_and_result_limit
+        PASS [   0.003s] ( 66/313) memdiver-core signature::tests::exposes_signature_metadata
+        PASS [   0.010s] ( 67/313) memdiver-core pattern::tests::rejects_empty_and_malformed_patterns
+        PASS [   0.008s] ( 68/313) memdiver-core pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain
+        PASS [   0.005s] ( 69/313) memdiver-core region::tests::exposes_properties
+        PASS [   0.009s] ( 70/313) memdiver-core pattern::tests::whitespace_is_optional
+        PASS [   0.004s] ( 71/313) memdiver-core scan::tests::scan_ranges_do_not_scan_span_gaps
+        PASS [   0.016s] ( 72/313) memdiver-core exports::tests::keeps_absolute_exec_elf_symbols
+        PASS [   0.003s] ( 73/313) memdiver-core signature::tests::file_and_loaded_scans_share_rva_evidence
+        PASS [   0.006s] ( 74/313) memdiver-core scan::tests::alignment_uses_the_absolute_address
+        PASS [   0.004s] ( 75/313) memdiver-core signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed
+        PASS [   0.006s] ( 76/313) memdiver-core signature::tests::expected_rva_is_mandatory_evidence
+        PASS [   0.003s] ( 77/313) memdiver-core signature::tests::resolves_address_operands_and_rip_relative_targets
+        PASS [   0.005s] ( 78/313) memdiver-core signature::tests::relative_rules_validate_instruction_bounds_and_targets
+        PASS [   0.006s] ( 79/313) memdiver-core signature::tests::matches_do_not_cross_sections
+        PASS [   0.004s] ( 80/313) memdiver-core strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix
+        PASS [   0.004s] ( 81/313) memdiver-core strings::tests::c_string_at_mapping_end_keeps_the_terminator
+        PASS [   0.005s] ( 82/313) memdiver-core signature::tests::null_and_out_of_image_address_operands_fail
+        PASS [   0.004s] ( 83/313) memdiver-core signature::tests::truncated_sections_report_signature_read_errors
+        PASS [   0.004s] ( 84/313) memdiver-core signature::tests::resolves_match_match_minus_relative_and_absolute_pointer
+        PASS [   0.005s] ( 85/313) memdiver-core signature::tests::resolution_failure_types_are_distinguishable
+        PASS [   0.004s] ( 86/313) memdiver-core strings::tests::c_string_later_chunk_fatal_error_is_propagated
+        PASS [   0.004s] ( 87/313) memdiver-core signature::tests::section_filters_select_only_eligible_sections
+        PASS [   0.003s] ( 88/313) memdiver-core testing::tests::pointers_respect_target_width
+        PASS [   0.007s] ( 89/313) memdiver-core strings::tests::c_string_without_terminator_returns_the_readable_prefix
+        PASS [   0.007s] ( 90/313) memdiver-core testing::tests::buffer_memory_bounds_are_enforced
+        PASS [   0.007s] ( 91/313) memdiver-core strings::tests::utf16_string_without_terminator_returns_complete_units
+        PASS [   0.007s] ( 92/313) memdiver-core strings::tests::utf16_string_later_chunk_failure_returns_complete_units
+        PASS [   0.007s] ( 93/313) memdiver-core strings::tests::c_string_with_zero_first_transfer_is_an_error
+        PASS [   0.004s] ( 94/313) memdiver-core testing::tests::zero_string_windows_and_fault_parameters_are_rejected
+        PASS [   0.007s] ( 95/313) memdiver-core testing::tests::buffer_memory_reads_and_writes
+        PASS [   0.006s] ( 96/313) memdiver-core testing::tests::injected_faults_fire_before_mapping_checks
+        PASS [   0.004s] ( 97/313) memdiver-core wine::tests::a_command_line_alone_never_matches
+        PASS [   0.005s] ( 98/313) memdiver-core testing::tests::pointer_chains_resolve_and_stop_at_null
+        PASS [   0.008s] ( 99/313) memdiver-core strings::tests::utf16_string_at_mapping_end_keeps_the_terminator
+        PASS [   0.005s] (100/313) memdiver-core testing::tests::typed_alias_helpers_round_trip_without_alignment
+        PASS [   0.004s] (101/313) memdiver-core wine::tests::accepts_a_wine_process_that_maps_the_game
+        PASS [   0.013s] (102/313) memdiver-core scan::tests::finds_pattern_across_chunk_boundary
+        PASS [   0.005s] (103/313) memdiver-core wine::tests::classifies_an_exact_image_name
+        PASS [   0.006s] (104/313) memdiver-core testing::tests::sparse_regions_queries_and_protection_are_consistent
+        PASS [   0.003s] (105/313) memdiver-core wine::tests::ignores_non_executable_and_unrelated_mappings
+        PASS [   0.006s] (106/313) memdiver-core testing::tests::read_only_regions_reject_writes
+        PASS [   0.003s] (107/313) memdiver-core wine::tests::maps_parsing_preserves_non_utf8_paths
+        PASS [   0.003s] (108/313) memdiver-core wine::tests::tolerates_the_fifteen_character_comm_limit
+        PASS [   0.003s] (109/313) memdiver-core wine::tests::matches_only_the_file_name
+        PASS [   0.004s] (110/313) memdiver-core wine::tests::extracts_unix_and_windows_base_names
+        PASS [   0.003s] (111/313) memdiver-core wine::tests::finds_the_image_base_below_the_text_mapping
+        PASS [   0.007s] (112/313) memdiver-core testing::tests::unterminated_strings_fail_strict_reads
+        PASS [   0.009s] (113/313) memdiver-core testing::tests::injected_failures_short_reads_and_counters_are_deterministic
+        PASS [   0.004s] (114/313) memdiver-core wine::tests::rejects_a_launcher_that_only_mentions_the_game
+        PASS [   0.005s] (115/313) memdiver-core wine::tests::maps_parsing_skips_the_padded_inode_column
+        PASS [   0.005s] (116/313) memdiver-core wine::tests::recognises_wine_and_proton_processes
+        PASS [   0.004s] (117/313) memdiver-image tests::directories_are_bounded_by_the_optional_header
+        PASS [   0.006s] (118/313) memdiver-image tests::decodes_imports_by_ordinal
+        PASS [   0.006s] (119/313) memdiver-image tests::decodes_imports_for_both_widths
+        PASS [   0.004s] (120/313) memdiver-image tests::parses_pe32_and_pe32_plus_headers
+        PASS [   0.004s] (121/313) memdiver-image tests::rejects_zero_sections_and_hostile_rvas
+        PASS [   0.007s] (122/313) memdiver-image tests::decoded_export_string_budget_rejects_repeated_names
+        PASS [   0.007s] (123/313) memdiver-image tests::decodes_named_ordinal_and_forwarded_exports
+        PASS [   0.004s] (124/313) memdiver-image tests::rejects_corrupt_headers
+        PASS [   0.005s] (125/313) memdiver-image tests::parses_real_pe_executable_when_available
+        PASS [   0.003s] (126/313) memdiver-image tests::unterminated_import_descriptors_are_an_error
+        PASS [   0.005s] (127/313) memdiver-image tests::ranges_cannot_cross_section_or_raw_data_boundaries
+        PASS [   0.004s] (128/313) memdiver-integration-tests::allocation dropped_allocations_are_released
+        PASS [   0.008s] (129/313) memdiver-image tests::deterministic_hostile_mutations_never_panic
+        PASS [   0.006s] (130/313) memdiver-image tests::rejects_bad_export_tables_without_panicking
+        PASS [   0.007s] (131/313) memdiver-image tests::loaded_layout_translates_and_decodes_rvas
+        PASS [   0.004s] (132/313) memdiver-integration-tests::allocation impossible_allocation_requests_are_refused
+        PASS [   0.004s] (133/313) memdiver-integration-tests::allocation executable_allocations_report_their_protection
+        PASS [   0.007s] (134/313) memdiver-image tests::translates_rvas_and_sections
+        PASS [   0.008s] (135/313) memdiver-image tests::exposes_all_header_metadata_and_directory_state
+        PASS [   0.008s] (136/313) memdiver-image tests::section_raw_loaded_and_scan_helpers_match_consumers
+        PASS [   0.005s] (137/313) memdiver-integration-tests::allocation protect_local_reports_the_previous_protection
+        PASS [   0.005s] (138/313) memdiver-integration-tests::lifecycle opening_a_nonexistent_process_reports_not_found
+        PASS [   0.006s] (139/313) memdiver-integration-tests::allocation local_near_allocations_lie_within_the_signed_window
+        PASS [   0.013s] (140/313) memdiver-image tests::decoded_import_item_budget_rejects_repeated_thunks
+        PASS [   0.011s] (141/313) memdiver-image tests::excessive_repeated_import_descriptors_are_fail_closed
+        PASS [   0.006s] (142/313) memdiver-integration-tests::allocation local_allocations_round_trip_and_free_exactly_once
+        PASS [   0.006s] (143/313) memdiver-integration-tests::allocation remote::remote_allocation_semantics_match_the_platform
+        PASS [   0.005s] (144/313) memdiver-integration-tests::local_memory access_memory_adapts_the_buffer_test_double
+        PASS [   0.005s] (145/313) memdiver-integration-tests::local_memory direct_reads_need_a_binding_and_agree_with_process_self
+        PASS [   0.007s] (146/313) memdiver-integration-tests::lifecycle scanning_a_dead_process_is_an_error
+        PASS [   0.004s] (147/313) memdiver-integration-tests::local_memory unmapped_process_self_reads_fail_with_context
+        PASS [   0.007s] (148/313) memdiver-integration-tests::lifecycle self_access_works_and_matches_regions
+        PASS [   0.003s] (149/313) memdiver-integration-tests::local_memory zero_length_operations_are_no_ops
+        PASS [   0.004s] (150/313) memdiver-integration-tests::memory_trait sparse_buffer_faults_prove_failures_are_structured
+        PASS [   0.007s] (151/313) memdiver-integration-tests::local_memory process_self_round_trips_local_storage
+        PASS [   0.007s] (152/313) memdiver-integration-tests::local_memory local_regions_report_kind_and_paths
+        PASS [   0.005s] (153/313) memdiver-integration-tests::navigation detects_pointer_width_and_resolves_chains
+        PASS [   0.005s] (154/313) memdiver-integration-tests::memory_trait typed_helpers_write_code_and_chains_share_the_trait
+        PASS [   0.004s] (155/313) memdiver-integration-tests::navigation pointer_chain_null_pointer_is_reported
+        PASS [   0.007s] (156/313) memdiver-integration-tests::local_memory scoped_local_code_write_restores_the_original_protection
+        PASS [   0.003s] (157/313) memdiver-integration-tests::navigation reads_32_bit_pointers_on_any_host
+        PASS [   0.007s] (158/313) memdiver-integration-tests::local_memory unmapped_queries_return_no_region
+        PASS [   0.008s] (159/313) memdiver-integration-tests::navigation c_string_prefix_at_a_mapping_boundary
+        PASS [   0.008s] (160/313) memdiver-integration-tests::navigation long_strings_span_read_chunks
+        PASS [   0.020s] (161/313) memdiver-image tests::never_panics_on_truncated_input
+        PASS [   0.010s] (162/313) memdiver-integration-tests::memory_trait the_same_dyn_code_runs_against_process_and_buffer_memory
+        PASS [   0.009s] (163/313) memdiver-integration-tests::navigation pointer_chain_overflow_is_reported
+        PASS [   0.006s] (164/313) memdiver-integration-tests::process_selection read_only_handles_can_read_but_not_write_or_protect
+        PASS [   0.007s] (165/313) memdiver-integration-tests::process_selection read_only_open_still_exposes_identity
+        PASS [   0.017s] (166/313) memdiver-integration-tests::lifecycle handle_reflects_the_process_lifecycle
+        PASS [   0.017s] (167/313) memdiver-integration-tests::lifecycle an_exited_fixture_is_not_alive_and_wait_reports_exit
+        PASS [   0.006s] (168/313) memdiver-integration-tests::queries linux_special_mappings_are_private_and_paths_are_absolute
+        PASS [   0.007s] (169/313) memdiver-integration-tests::queries changing_protection_is_unsupported_on_linux
+        PASS [   0.010s] (170/313) memdiver-integration-tests::navigation reads_bounded_utf16_strings
+        PASS [   0.004s] (171/313) memdiver-integration-tests::queries modules_include_the_fixture_executable
+        PASS [   0.005s] (172/313) memdiver-integration-tests::queries regions_cover_the_fixture_buffer_and_are_sorted
+        PASS [   0.013s] (173/313) memdiver-integration-tests::navigation reads_bounded_c_strings
+        PASS [   0.010s] (174/313) memdiver-integration-tests::queries empty_protection_ranges_are_rejected
+        PASS [   0.005s] (175/313) memdiver-integration-tests::read_write read_only_batch_writes_are_rejected
+        PASS [   0.006s] (176/313) memdiver-integration-tests::read_write batch_errors_identify_the_failing_entry
+        PASS [   0.007s] (177/313) memdiver-integration-tests::read_write batch_reads_and_writes_work_in_order
+        PASS [   0.005s] (178/313) memdiver-integration-tests::read_write rejects_overflowing_ranges_without_an_os_call
+        PASS [   0.006s] (179/313) memdiver-integration-tests::read_write typed_values_round_trip_through_the_target
+        PASS [   0.014s] (180/313) memdiver-integration-tests::process_selection unknown_process_name_is_reported
+        PASS [   0.005s] (181/313) memdiver-integration-tests::read_write writes_are_visible_to_the_target_process
+        PASS [   0.008s] (182/313) memdiver-integration-tests::read_write reads_entire_buffer_two_ways
+        PASS [   0.010s] (183/313) memdiver-integration-tests::queries snapshot_maps_match_the_vectors
+        PASS [   0.009s] (184/313) memdiver-integration-tests::read_write reports_allocation_failure_for_impossible_buffers
+        PASS [   0.010s] (185/313) memdiver-integration-tests::read_write reports_unmapped_reads_and_writes_with_context
+        PASS [   0.012s] (186/313) memdiver-integration-tests::read_write short_read_at_a_mapping_boundary_reports_partial
+        PASS [   0.006s] (187/313) memdiver-integration-tests::scanning public_slice_scanning_supports_compact_patterns_and_unique_resolution
+        PASS [   0.013s] (188/313) memdiver-integration-tests::read_write reads_subranges_and_unaligned_typed_values
+        PASS [   0.011s] (189/313) memdiver-integration-tests::read_write works_concurrently_from_multiple_threads
+        PASS [   0.007s] (190/313) memdiver-integration-tests::scanning module_at_reports_module_bounds
+        PASS [   0.023s] (191/313) memdiver-integration-tests::process_selection duplicate_process_names_are_reported_as_ambiguous
+        PASS [   0.012s] (192/313) memdiver-integration-tests::read_write zero_length_operations_do_not_touch_the_target
+        PASS [   0.006s] (193/313) memdiver-integration-tests::signature public_signature_builders_and_scans_work_without_a_process
+        PASS [   0.005s] (194/313) memdiver-integration-tests::system debug_privilege_is_unsupported_on_linux
+        PASS [   0.009s] (195/313) memdiver-integration-tests::scanning zero_sized_value_scan_is_rejected
+        PASS [   0.015s] (196/313) memdiver-integration-tests::scanning find_pattern_enumerates_all_modules
+        PASS [   0.007s] (197/313) memdiver-integration-tests::system device_backed_module_files_are_rejected_before_reading
+        PASS [   0.007s] (198/313) memdiver-integration-tests::write_code read_only_handles_reject_non_empty_code_writes
+        PASS [   0.017s] (199/313) memdiver-integration-tests::scanning finds_pattern_across_adjacent_readable_mappings
+        PASS [   0.007s] (200/313) memdiver-integration-tests::write_code rejects_overflowing_code_write_ranges_without_an_os_call
+        PASS [   0.030s] (201/313) memdiver-integration-tests::process_selection process_list_reports_the_fixture
+        PASS [   0.006s] (202/313) memdiver-integration-tests::write_code zero_length_code_writes_are_no_ops
+        PASS [   0.007s] (203/313) memdiver-integration-tests::write_code writes_existing_bytes_to_read_only_executable_code_on_linux
+        PASS [   0.011s] (204/313) memdiver-integration-tests::system exec_invalidates_the_pinned_memory_descriptor
+        PASS [   0.021s] (205/313) memdiver-integration-tests::scanning alignment_and_result_limit_are_applied
+        PASS [   0.007s] (206/313) memdiver-integration-tests::bin/memdiver-fixture tests::hex_encodes_lowercase
+        PASS [   0.003s] (207/313) memdiver-local local::tests::local_backends_report_the_current_process
+        PASS [   0.005s] (208/313) memdiver-local local::tests::direct_mode_agrees_with_a_current_process_read
+        PASS [   0.011s] (209/313) memdiver-integration-tests::write_code writes_code_to_the_fixture_heap
+        PASS [   0.005s] (210/313) memdiver-local local::tests::local_address_fits_checks_the_host_pointer_width
+        PASS [   0.005s] (211/313) memdiver-local local::tests::guarded_mode_is_explicitly_unavailable
+        PASS [   0.008s] (212/313) memdiver-integration-tests::bin/memdiver-fixture tests::pattern_is_deterministic_and_wraps
+        PASS [   0.021s] (213/313) memdiver-integration-tests::scanning result_limit_is_enforced
+        PASS [   0.006s] (214/313) memdiver-local local::tests::process_self_reads_and_writes_local_storage
+        PASS [   0.003s] (215/313) memdiver-local local::tests::zero_length_writes_and_code_writes_are_no_ops
+        PASS [   0.005s] (216/313) memdiver-local local::tests::snapshot_reads_map_local_errors_to_faults
+        PASS [   0.008s] (217/313) memdiver-local local::tests::scoped_code_write_restores_the_original_protection
+        PASS [   0.009s] (218/313) memdiver-local local::tests::mapping_boundary_yields_a_partial_read
+        PASS [   0.005s] (219/313) memdiver-local local::tests::zero_length_reads_are_no_ops_in_every_mode
+        PASS [   0.006s] (220/313) memdiver-local local::tests::unmapped_reads_fail_and_queries_report_no_region
+        PASS [   0.007s] (221/313) memdiver-local local::tests::unbound_direct_reads_are_refused
+        PASS [   0.005s] (222/313) memdiver-local platform::tests::composite_errors_keep_both_failures_and_the_count
+        PASS [   0.008s] (223/313) memdiver-local local::tests::session_batches_reads_and_refuses_reentry
+        PASS [   0.005s] (224/313) memdiver-local platform::tests::restore_only_failure_reports_the_written_length
+        PASS [   0.005s] (225/313) memdiver-local platform::tests::maps_lines_parse_paths_kinds_and_padding
+        PASS [   0.008s] (226/313) memdiver-local local::tests::wrong_thread_reads_are_refused
+        PASS [   0.005s] (227/313) memdiver-local platform::tests::volatile_copy_handles_aligned_and_unaligned_sources
+        PASS [   0.028s] (228/313) memdiver-integration-tests::scanning region_scans_find_heap_patterns_that_module_scans_do_not
+        PASS [   0.013s] (229/313) memdiver-local local::tests::process_self_memory_serves_concurrent_readers_and_writers
+        PASS [   0.032s] (230/313) memdiver-integration-tests::scanning finds_typed_values_in_memory_and_modules
+        PASS [   0.005s] (231/313) memdiver-local region_cache::tests::a_grown_region_answers_without_a_requery
+        PASS [   0.006s] (232/313) memdiver-local platform::tests::write_failure_without_restore_problem_is_unchanged
+        PASS [   0.006s] (233/313) memdiver-local platform::tests::zero_length_code_write_is_a_no_op
+        PASS [   0.030s] (234/313) memdiver-integration-tests::scanning wildcard_and_nibble_masks_match
+        PASS [   0.004s] (235/313) memdiver-local region_cache::tests::adapter_copies_and_maps_faults
+        PASS [   0.006s] (236/313) memdiver-local raw::tests::raw_accessors_work_on_unaligned_storage
+        PASS [   0.005s] (237/313) memdiver-local region_cache::tests::a_query_without_an_answer_is_a_refusal
+        PASS [   0.004s] (238/313) memdiver-local region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing
+        PASS [   0.005s] (239/313) memdiver-local region_cache::tests::adapter_distinguishes_backend_failures
+        PASS [   0.005s] (240/313) memdiver-local region_cache::tests::core_regions_can_be_constructed
+        PASS [   0.004s] (241/313) memdiver-local region_cache::tests::frame_stamp_follows_context_static
+        PASS [   0.004s] (242/313) memdiver-local region_cache::tests::full_cache_starts_over
+        PASS [   0.006s] (243/313) memdiver-local region_cache::tests::empty_lasting_bounds_keep_nothing
+        PASS [   0.004s] (244/313) memdiver-local region_cache::tests::frame_stamp_refuses_unmapped_contexts
+        PASS [   0.004s] (245/313) memdiver-local region_cache::tests::fields_decode_little_endian_and_reject_short_blocks
+        PASS [   0.006s] (246/313) memdiver-local region_cache::tests::empty_ranges_are_covered_without_a_query
+        PASS [   0.004s] (247/313) memdiver-local region_cache::tests::grown_region_replaces_covered_ranges
+        PASS [   0.004s] (248/313) memdiver-local region_cache::tests::lasting_bounds_reject_regions_that_cross_them
+        PASS [   0.005s] (249/313) memdiver-local region_cache::tests::lasting_answers_survive_clear
+        PASS [   0.003s] (250/313) memdiver-local region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear
+        PASS [   0.008s] (251/313) memdiver-local region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges
+        PASS [   0.009s] (252/313) memdiver-local region_cache::tests::bad_answers_are_refused_and_not_remembered
+        PASS [   0.012s] (253/313) memdiver-local region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part
+        PASS [   0.006s] (254/313) memdiver-local::puffin_scopes scopes_are_recorded_only_while_puffin_is_on
+        PASS [   0.033s] (255/313) memdiver-integration-tests::system resolves_libc_exports
+        PASS [   0.056s] (256/313) memdiver-integration-tests::process_selection lists_processes_and_opens_the_current_process_by_name
+        PASS [   0.069s] (257/313) memdiver-integration-tests::discovery discovery_finds_the_fixture_and_verifies_the_open
+        PASS [   0.100s] (258/313) memdiver-core pattern::tests::accepts_the_exact_pattern_limit
+        PASS [   0.008s] (259/313) memdiver-sys linux::tests::a_second_hinted_local_claim_is_refused_not_moved
+        PASS [   0.105s] (260/313) memdiver-core pattern::tests::rejects_oversized_patterns
+        PASS [   0.003s] (261/313) memdiver-sys linux::tests::builds_target_relative_paths_and_rejects_escapes
+        PASS [   0.004s] (262/313) memdiver-sys linux::tests::classifies_io_errors
+        PASS [   0.003s] (263/313) memdiver-sys linux::tests::modules_do_not_merge_distinct_files_with_one_path
+        PASS [   0.002s] (264/313) memdiver-sys linux::tests::modules_ignore_anonymous_executable_mappings
+        PASS [   0.003s] (265/313) memdiver-sys linux::tests::modules_keep_discontiguous_mappings
+        PASS [   0.003s] (266/313) memdiver-sys linux::tests::modules_merge_executable_mappings_only
+        PASS [   0.003s] (267/313) memdiver-sys linux::tests::parses_pathname_column_padding
+        PASS [   0.003s] (268/313) memdiver-sys linux::tests::parse_maps_sorts_and_numbers_lines
+        PASS [   0.120s] (269/313) memdiver-core pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path
+        PASS [   0.003s] (270/313) memdiver-sys linux::tests::parses_paths_with_spaces_and_deleted_suffix
+        PASS [   0.003s] (271/313) memdiver-sys linux::tests::parses_regular_maps_entry
+        PASS [   0.003s] (272/313) memdiver-sys linux::tests::parses_shared_and_write_only_permissions
+        PASS [   0.003s] (273/313) memdiver-sys linux::tests::parses_stat_and_start_time
+        PASS [   0.002s] (274/313) memdiver-sys linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses
+        PASS [   0.003s] (275/313) memdiver-sys linux::tests::parses_zombie_state
+        PASS [   0.003s] (276/313) memdiver-sys linux::tests::path_free_parse_omits_paths_but_keeps_kind
+        PASS [   0.112s] (277/313) memdiver-core wine::tests::discovers_a_process_named_like_the_game
+        PASS [   0.002s] (278/313) memdiver-sys linux::tests::poll_timeout_rounds_up_and_caps
+        PASS [   0.002s] (279/313) memdiver-sys linux::tests::preserves_non_utf8_mapping_paths
+        PASS [   0.002s] (280/313) memdiver-sys linux::tests::polling_fallback_respects_timeout
+        PASS [   0.008s] (281/313) memdiver-sys linux::tests::poll_helper_wakes_and_times_out
+        PASS [   0.003s] (282/313) memdiver-sys linux::tests::rejects_malformed_maps_lines
+        PASS [   0.003s] (283/313) memdiver-sys linux::tests::process_info_reports_identity
+        PASS [   0.003s] (284/313) memdiver-sys linux::tests::rejects_malformed_stat
+        PASS [   0.002s] (285/313) memdiver-sys linux::tests::special_mappings_have_no_path
+        PASS [   0.003s] (286/313) memdiver-sys linux::tests::rejects_procfs_offsets_beyond_i64
+        PASS [   0.002s] (287/313) memdiver-sys tests::bounded_file_read_enforces_regular_file_and_size
+        PASS [   0.002s] (288/313) memdiver-sys linux::tests::start_time_mismatch_is_reported_as_exited
+        PASS [   0.003s] (289/313) memdiver-sys tests::error_display_is_the_platform_message
+        PASS [   0.002s] (290/313) memdiver-sys tests::partial_transfer_count_is_available
+        PASS [   0.003s] (291/313) memdiver-sys tests::protection_flags_are_queryable
+        PASS [   0.003s] (292/313) memdiver-sys tests::protection_supports_set_operations
+        PASS [   0.107s] (293/313) memdiver-integration-tests::system wait_reports_timeout_then_exit
+        PASS [   0.064s] (294/313) memdiver-sys linux::tests::polling_fallback_observes_exit
+        PASS [   0.160s] (295/313) memdiver-integration-tests::profiling every_layer_records_scopes_only_while_puffin_is_on
+        PASS [   0.133s] (296/313) memdiver-local::bench/local_reads read/direct_session/8
+        PASS [   0.146s] (297/313) memdiver-local::bench/local_reads read/direct_cold/64
+        PASS [   0.150s] (298/313) memdiver-local::bench/local_reads read/process_self/4096
+        PASS [   0.160s] (299/313) memdiver-local::bench/local_reads read/direct_session/64
+        PASS [   0.167s] (300/313) memdiver-local::bench/local_reads read/direct_warm/64
+        PASS [   0.166s] (301/313) memdiver-local::bench/local_reads snapshot/read_u64
+        PASS [   0.175s] (302/313) memdiver-local::bench/local_reads read/direct_session/4096
+        PASS [   0.187s] (303/313) memdiver-local::bench/local_reads read/direct_warm/4096
+        PASS [   0.194s] (304/313) memdiver-local::bench/local_reads read/process_self/8
+        PASS [   0.196s] (305/313) memdiver-local::bench/local_reads snapshot/read_u32
+        PASS [   0.205s] (306/313) memdiver-local::bench/local_reads read/direct_warm/8
+        PASS [   0.210s] (307/313) memdiver-local::bench/local_reads region/query
+        PASS [   0.218s] (308/313) memdiver-local::bench/local_reads read/direct_lasting/64
+        PASS [   0.221s] (309/313) memdiver-local::bench/local_reads snapshot/walk_256_u32
+        PASS [   0.220s] (310/313) memdiver-local::bench/local_reads write/write_code_8
+        PASS [   0.238s] (311/313) memdiver-local::bench/local_reads read/process_self/64
+        PASS [   0.241s] (312/313) memdiver-local::bench/local_reads write/process_self_8
+        PASS [   0.252s] (313/313) memdiver-local::bench/local_reads region/regions
+────────────
+     Summary [   0.347s] 313 tests run: 313 passed, 0 skipped
+cargo test --workspace --doc --all-features
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+   Doc-tests memdiver
+
+running 1 test
+test crates/memdiver/src/lib.rs - (line 13) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.14s; merged doctests compilation took 0.13s
+   Doc-tests memdiver_core
+
+running 1 test
+test crates/memdiver-core/src/lib.rs - (line 51) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test crates/memdiver-core/src/process.rs - process::Process::read_value (line 626) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 0.16s; merged doctests compilation took 0.13s
+   Doc-tests memdiver_image
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests memdiver_local
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests memdiver_sys
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+   Generated <repo>/target/doc/memdiver/index.html and 5 other files
+exit=0

@@ -20,6 +20,12 @@ Review all of the following; silence on a category is a failure.
 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
 
+Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
+
+- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
+- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
+- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
+
 Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
 
 `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`

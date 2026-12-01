@@ -1,0 +1,10 @@
+branch: main
+HEAD: 475b9b4a93176a06febbadc0e201e248b916529b
+origin/main: 475b9b4a93176a06febbadc0e201e248b916529b
+git status --short (before verification and snapshot):
+ M .agents/agents/extraction-reviewer.md
+ M .agents/skills/extraction-review-gate/SKILL.md
+ M .agents/skills/extraction-reviewer/SKILL.md
+ M STATUS.md
+ M docs/extraction/DECISION_LOG.md
+?? reports/md-review-budget/

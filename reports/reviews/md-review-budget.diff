@@ -1,0 +1,1084 @@
+# review snapshot: md-review-budget
+# base commit: 475b9b4a93176a06febbadc0e201e248b916529b
+# branch: main
+
+## changed files (status)
+M	.agents/agents/extraction-reviewer.md
+M	.agents/skills/extraction-review-gate/SKILL.md
+M	.agents/skills/extraction-reviewer/SKILL.md
+M	.claude/agents/extraction-reviewer.md
+M	.kimi-code/agents/extraction-reviewer.md
+M	.omp/agents/extraction-reviewer.md
+M	STATUS.md
+M	docs/extraction/DECISION_LOG.md
+A	reports/md-review-budget/just-check.log
+A	reports/md-review-budget/just-ci.log
+A	reports/md-review-budget/round-1.md
+A	reports/md-review-budget/round-2.md
+A	reports/md-review-budget/round-3.md
+A	reports/md-review-budget/round-4.md
+A	reports/md-review-budget/start-state.txt
+A	reports/md-review-budget/verification.txt
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/.agents/agents/extraction-reviewer.md b/.agents/agents/extraction-reviewer.md
+index c381ede..63b71d7 100644
+--- a/.agents/agents/extraction-reviewer.md
++++ b/.agents/agents/extraction-reviewer.md
+@@ -20,6 +20,12 @@ Review all of the following; silence on a category is a failure.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+ 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
++Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
++
++- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
++- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
++- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+ `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`
+diff --git a/.agents/skills/extraction-review-gate/SKILL.md b/.agents/skills/extraction-review-gate/SKILL.md
+index 8d27ee1..ab1caa9 100644
+--- a/.agents/skills/extraction-review-gate/SKILL.md
++++ b/.agents/skills/extraction-review-gate/SKILL.md
+@@ -12,8 +12,8 @@ No commit exists without a completed, independent review. Self-approval is not a
+ 1. **Repo gate green on the final tree** (fmt, clippy, tests, doc, Windows checks as the repo defines them). Save the command output summary to `reports/<task-id>/verification.txt`.
+ 2. Update `STATUS.md`. It records the *previous* commit's pushed SHA and review task id (a commit cannot contain its own SHA) and the current phase/task.
+ 3. `just snapshot <task-id>` (calls `scripts/review-snapshot.sh snapshot <task-id>`): stages every change, writes `reports/reviews/<task-id>.diff` (header with changed files, binary/lockfile hashes, dependency delta, unsafe delta, then the full diff), runs the secret scan, makes the file read-only and prints its SHA-256.
+-4. Invoke the `extraction-reviewer` subagent with: the task id, the plan sections and phase/task ids in scope, the snapshot path, its SHA-256, and the path of `reports/<task-id>/verification.txt`. It has no shell and did not write the code.
+-5. On `CHANGES_REQUIRED`: fix every BLOCKER and MAJOR, rerun the gates, regenerate the snapshot (`just snapshot <task-id>` again; it replaces the read-only file) and request a fresh review of the new diff. Repeat until `APPROVED`.
++4. Invoke the `extraction-reviewer` subagent with: the task id, the plan sections and phase/task ids in scope, the snapshot path, its SHA-256, the path of `reports/<task-id>/verification.txt`, and the review budget line (see "Review budget"). It has no shell and did not write the code.
++5. On `CHANGES_REQUIRED`: save the verbatim output as `reports/<task-id>/round-<n>.md`, fix every BLOCKER and MAJOR, rerun the gates, regenerate the snapshot (`just snapshot <task-id>` again; it replaces the read-only file) and request a fresh review of the new diff, within the review budget. Repeat until `APPROVED` or the budget is spent.
+ 6. MINOR findings are fixed or waived in writing.
+ 7. Write `reports/reviews/<task-id>.md`:
+ 
+@@ -24,6 +24,8 @@ Diff: reports/reviews/<task-id>.diff
+ Diff SHA-256: <sha256 of the reviewed snapshot>
+ Attestation: the committed diff equals the reviewed snapshot; only this record and the snapshot were added after approval
+ Reviewer: extraction-reviewer
++Review rounds: <n> of 5 (<verdict per round; dispatches that returned no verdict>)
++Final review output: <the approving review's verbatim summary, findings and verdict; earlier rounds are in reports/<task-id>/round-<n>.md>
+ Verdict: APPROVED
+ Findings:
+ - <severity> <file:line> - <issue> - disposition: fixed / waived (<reason>)
+@@ -36,6 +38,18 @@ Waivers: <none or list>
+ 8. `git add reports/reviews/<task-id>.md` (the snapshot is already staged by the recipe), run `just snapshot-check <task-id>` (must print `ok`), verify `git show :reports/reviews/<task-id>.diff | sha256sum` equals the reviewed SHA, commit, push to `origin main`.
+ 9. Only the record, the snapshot and `reports/<task-id>/verification.txt` may be added after approval; anything else invalidates the review.
+ 
++## Review budget (DL-007)
++
++Every commit gets at most **5 reviews** (`MAX_REVIEWS = 5`). Owner rule, set because earlier commits ran 10-30 rounds.
++
++- One review = one reviewer dispatch that returns a verdict, whether the first full review or a re-review that starts from the fix list. A dispatch that returns no verdict (quota/429, provider stall, refusal re-dispatched on another route) does not count, but record it in the review record.
++- Every dispatch states the count and the cap, e.g. `Review 2 of 5 (3 left after this one)`. On the last one say so plainly: `This is review 5 of 5, your last. Report everything that matters now; there is no further round.`
++- The reviewer is told to front-load: review 1 is a full review and must surface every BLOCKER and MAJOR it can find, not a sample. After EVERY review that is followed by another review (a `CHANGES_REQUIRED` verdict, or an `APPROVED` one you then change the diff after, for example to fix a MINOR), before fixing anything, save the reviewer's verbatim output to `reports/<task-id>/round-<n>.md` (it is staged with the next snapshot). Only the approval you commit on cannot be in the snapshot it approved, so its output goes verbatim into the review record instead (see the template). A later review starts from the fix list but inspects the whole current snapshot: the dispatch links every earlier `round-<n>.md` and lists the fix for each finding, and the reviewer reconciles those files itself, so an omission from the implementer's list cannot hide an open BLOCKER or MAJOR. An earlier BLOCKER/MAJOR the reviewer cannot confirm closed, or that is missing from the fix list, blocks approval; the reviewer reports any genuine BLOCKER or MAJOR it finds anywhere in the snapshot. As the budget shrinks, it spends remaining reviews on genuine defects (shipped behaviour, evidence the gate produces) and does not raise speculative hardening or new MINORs.
++- Before review 1, the implementer sweeps its own diff for hazard classes (see the gate-operations skill) and checks every claim in the record, so the first review is not spent on mechanical misses.
++- Prefer waiving MINORs (with the written waiver) over spending a review on them; reviews 4 and 5 are for BLOCKER/MAJOR only.
++- If review 5 still returns `CHANGES_REQUIRED`, **stop**. Do not start a sixth review, do not commit, and do not waive a BLOCKER or MAJOR yourself. Report the open findings, the rounds used and a recommendation to the owner. The owner decides what happens next; any decision that lets this commit ship with an open BLOCKER or MAJOR, or beyond 5 reviews, changes this gate and needs its own decision-log entry and `STATUS.md` note before the next snapshot (see "Never").
++- The review record states `Review rounds: <n> of 5` and lists each round's verdict.
++
+ ## The very first commit of a repo
+ 
+ The recipes do not exist yet. Create `scripts/review-snapshot.sh`, the `Justfile` recipes (`snapshot id` and `snapshot-check id`; for a `justfile`/`Justfile` already present append to it) and the agent/skills files, then review that commit by hand with the same steps: `bash scripts/review-snapshot.sh snapshot setup-tooling` works without the recipes.
+diff --git a/.agents/skills/extraction-reviewer/SKILL.md b/.agents/skills/extraction-reviewer/SKILL.md
+index a59074d..000fda4 100644
+--- a/.agents/skills/extraction-reviewer/SKILL.md
++++ b/.agents/skills/extraction-reviewer/SKILL.md
+@@ -21,6 +21,12 @@ Review all of the following; silence on a category is a failure.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+ 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
++Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
++
++- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
++- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
++- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+ `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`
+diff --git a/.claude/agents/extraction-reviewer.md b/.claude/agents/extraction-reviewer.md
+index 1ed619b..e0dc5cd 100644
+--- a/.claude/agents/extraction-reviewer.md
++++ b/.claude/agents/extraction-reviewer.md
+@@ -19,6 +19,12 @@ Review all of the following; silence on a category is a failure.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+ 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
++Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
++
++- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
++- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
++- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+ `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`
+diff --git a/.kimi-code/agents/extraction-reviewer.md b/.kimi-code/agents/extraction-reviewer.md
+index c381ede..63b71d7 100644
+--- a/.kimi-code/agents/extraction-reviewer.md
++++ b/.kimi-code/agents/extraction-reviewer.md
+@@ -20,6 +20,12 @@ Review all of the following; silence on a category is a failure.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+ 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
++Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
++
++- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
++- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
++- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+ `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`
+diff --git a/.omp/agents/extraction-reviewer.md b/.omp/agents/extraction-reviewer.md
+index 9410d00..00d4f13 100644
+--- a/.omp/agents/extraction-reviewer.md
++++ b/.omp/agents/extraction-reviewer.md
+@@ -18,6 +18,12 @@ Review all of the following; silence on a category is a failure.
+ 6. **No degradation.** Explicitly confirm the change does not weaken any existing guarantee, test, lint, rule, skill, documented behaviour or this review gate. An unrecorded weakening (no `DL-nnn` entry and no note in `STATUS.md`) is a BLOCKER. New dependencies need a justification and must not fetch binaries or phone home.
+ 7. **Process.** Task id and record present, `STATUS.md` updated, commit scope matches the snapshot, no publish/settings/workflow changes, no secrets, nothing outside the repo touched, other program repos untouched where the task says read-only.
+ 
++Review budget: every commit gets at most 5 reviews. The dispatch tells you the current count and the cap (for example `Review 2 of 5`). Use it:
++
++- Review 1 is a full review. Surface every BLOCKER and MAJOR you can find now; do not hold findings back for later rounds, there may not be any.
++- Later reviews: the dispatch links the verbatim findings of every earlier round (`reports/<task-id>/round-<n>.md`, including a superseded approval) next to the implementer's fix list. Reconcile them yourself: every earlier BLOCKER and MAJOR in those files must be confirmed closed in the snapshot, and one you cannot confirm (or one missing from the fix list) blocks approval. Inspect the whole current snapshot, not only the fixes: the fix list tells you where to look first, and you report any genuine BLOCKER or MAJOR you find anywhere in it. Beyond that, report only genuine defects in shipped behaviour or in the evidence the gate produces; do not invent new speculative hardening or fresh MINORs late in the budget.
++- On the last review (`5 of 5`) there is no next round. Report everything that matters, classify each finding as a real defect or optional hardening, and give a verdict you can stand behind.
++
+ Output a findings list. Each finding: severity (`BLOCKER`, `MAJOR`, `MINOR`), `file:line`, why it matters, required fix. End with exactly one verdict line:
+ 
+ `VERDICT: APPROVED` or `VERDICT: CHANGES_REQUIRED`
+diff --git a/STATUS.md b/STATUS.md
+index 21886f1..6065c61 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `f520ce7` (`test: make the hinted local claim test tolerate parallel allocation`).
+-- Previous review task: `md-flaky-hinted-claim-test` (APPROVED, two rounds).
+-- Current task: `md-nextest` (post-P7, owner-requested): run tests under cargo-nextest (`just test`, `just wine-test`, CI); doc tests stay on `cargo test --doc` (DL-006). Changes AGENTS.md's quality-gate text only; no guarantee is weakened.
++- Previous pushed commit: `475b9b4` (`chore: run tests under cargo-nextest`).
++- Previous review task: `md-nextest` (see `reports/reviews/md-nextest.md`).
++- Current task: `md-review-budget` (post-P7, owner-requested): cap every commit at 5 reviews and tell the reviewer the count and the cap (DL-007). Changes the review gate's process text only (`.agents/` gate and reviewer files, decision log); no code, test, lint or AGENTS.md rule is touched.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review; the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007); the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index edd988f..27757dd 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -42,3 +42,16 @@ Owner-directed change of the test runner; recorded because AGENTS.md's quality g
+ 3. Process-per-test removes the shared-process interleaving of `cargo test`, which is also how the flaky Wine test (`a_second_hinted_local_claim_is_refused_not_moved`) was triggered; that test was fixed separately and still runs correctly under `cargo test` threads. Tests that rely on shared in-process state would break here; none were found: the full suite passes under process-per-test on Linux and on both Wine targets.
+ 4. `.config/nextest.toml` has no `retries` in any profile and AGENTS.md says never to add them. It sets bounded slow-test termination (a longer one for the `wine` profile). A few tests under Wine are reported as LEAK, which is nextest's warning that a test left its output pipe open (presumed wineserver lingering; not verified); it is not a failure and a longer `leak-timeout` was tried and did not remove it, so the default stays.
+ 5. CI installs nextest with `cargo install cargo-nextest --locked --version 0.9.152`, i.e. built from source at a pinned version from crates.io; no prebuilt binary is downloaded and no new third-party GitHub Action is used (an earlier draft used `taiki-e/install-action`, which fetches a binary, and was dropped for that reason). Cost: the build adds time to each CI job (42 s on the 24-core development host with a clean target; a GitHub runner will take longer). The same command built with `RUSTFLAGS="-D warnings"` (the CI environment) succeeded locally. Local developers install `cargo-nextest` once.
++
++## DL-007: review budget of 5 per commit
++
++Owner-directed change to the review gate; recorded because it alters `extraction-review-gate`.
++
++1. Every commit gets at most 5 reviews. One review is one reviewer dispatch that returns a verdict; dispatches that return none (quota, stall, refusal re-dispatched on another route) do not count but are listed in the review record.
++2. Every dispatch tells the reviewer the current count and the cap (for example "Review 2 of 5"), and the last one says it is the last. Review 1 is a full review; later reviews start from the fix list and still inspect the whole snapshot (see item 6).
++3. Reason: earlier commits ran 10-30 rounds, mostly on speculative hardening and narrower MINORs, which cost wall-clock and tokens without changing shipped behaviour.
++4. Unchanged: every commit still needs an independent, read-only, blocking review, and BLOCKER/MAJOR findings still block. The implementer never waives them.
++5. If review 5 returns CHANGES_REQUIRED, work stops and the open findings go to the owner; nothing is committed and no BLOCKER or MAJOR is waived by the implementer. The owner decides what happens next. Any decision that lets the commit ship with an open BLOCKER or MAJOR, or beyond 5 reviews, changes this gate and needs its own decision-log entry and `STATUS.md` note before the next snapshot. This entry defines no override procedure.
++6. Every review that is followed by another review (a CHANGES_REQUIRED verdict, or an APPROVED one after which the diff changes) has its verbatim output saved as `reports/<task-id>/round-<n>.md` and linked in the next dispatch together with the fix list. The reviewer reconciles every earlier BLOCKER and MAJOR against those files, inspects the whole current snapshot and reports any BLOCKER or MAJOR it finds anywhere in it. The approval the commit is based on goes verbatim into the review record, because it cannot be part of the snapshot it approved.
++7. The review record gains a `Review rounds: <n> of 5` line. Files changed: `.agents/skills/extraction-review-gate/SKILL.md`, `.agents/skills/extraction-reviewer/SKILL.md`, and the reviewer definitions `.agents/agents/`, `.claude/agents/`, `.omp/agents/` and `.kimi-code/agents/extraction-reviewer.md` (`.claude`, `.hermes`, `.kimi-code` and `.omp` skill directories are symlinks to `.agents/skills`), plus `STATUS.md`.
++8. Residual risk: a defect that a later review would have found may ship undetected; if review 5 still returns CHANGES_REQUIRED nothing is committed until the owner decides. Reversible by reverting the whole budget change (this entry, the "Review budget" sections and the budget lines in the gate steps, the record template and `STATUS.md`).
+diff --git a/reports/md-review-budget/just-check.log b/reports/md-review-budget/just-check.log
+new file mode 100644
+index 0000000..6e6b783
+--- /dev/null
++++ b/reports/md-review-budget/just-check.log
+@@ -0,0 +1,369 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
++cargo nextest run --workspace --all-targets --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
++────────────
++ Nextest run ID 49f86a71-5779-4bdb-b9bd-6560d7315dea with nextest profile: default
++    Starting 313 tests across 24 binaries
++        PASS [   0.003s] (  1/313) memdiver-core error::tests::unsupported_display_mentions_platform
++        PASS [   0.003s] (  2/313) memdiver-core address::tests::checked_arithmetic_reports_overflow
++        PASS [   0.003s] (  3/313) memdiver-core address::tests::checked_host_width_conversions_reject_truncation
++        PASS [   0.003s] (  4/313) memdiver-core error::tests::alloc_error_preserves_length
++        PASS [   0.003s] (  5/313) memdiver-core allocation::tests::freed_allocations_do_not_release_twice
++        PASS [   0.003s] (  6/313) memdiver-core allocation::tests::covered_detects_overlaps_with_committed_ranges
++        PASS [   0.003s] (  7/313) memdiver-core allocation::tests::near_search_refuses_when_every_hint_is_taken
++        PASS [   0.003s] (  8/313) memdiver-core allocation::tests::near_search_returns_the_first_successful_attempt
++        PASS [   0.004s] (  9/313) memdiver-core allocation::tests::near_hints_start_closest_and_alternate_sides
++        PASS [   0.004s] ( 10/313) memdiver-core allocation::tests::near_search_skips_hints_outside_the_application_range
++        PASS [   0.004s] ( 11/313) memdiver-core address::tests::formats_as_hex
++        PASS [   0.004s] ( 12/313) memdiver-core allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero
++        PASS [   0.004s] ( 13/313) memdiver-core error::tests::policy_and_module_errors_carry_context
++        PASS [   0.004s] ( 14/313) memdiver-core error::tests::code_write_error_keeps_both_failures_and_context
++        PASS [   0.004s] ( 15/313) memdiver-core exports::tests::corrupt_pe_export_directory_is_an_error
++        PASS [   0.004s] ( 16/313) memdiver-core exports::tests::rebases_dynamic_elf_symbols
++        PASS [   0.004s] ( 17/313) memdiver-core exports::tests::malformed_pe_keeps_the_image_parser_source
++        PASS [   0.005s] ( 18/313) memdiver-core error::tests::display_includes_context
++        PASS [   0.005s] ( 19/313) memdiver-core exports::tests::duplicate_module_names_are_ambiguous
++        PASS [   0.005s] ( 20/313) memdiver-core address::tests::converts_from_numeric_types
++        PASS [   0.003s] ( 21/313) memdiver-core module::tests::containment_is_half_open
++        PASS [   0.006s] ( 22/313) memdiver-core exports::tests::prefers_the_default_symbol_version
++        PASS [   0.004s] ( 23/313) memdiver-core exports::tests::skips_pe_forwarders_and_ordinal_only_exports
++        PASS [   0.004s] ( 24/313) memdiver-core module::tests::unique_module_reports_ambiguity
++        PASS [   0.007s] ( 25/313) memdiver-core exports::tests::rebases_pe_export_rvas
++        PASS [   0.004s] ( 26/313) memdiver-core module::tests::containment_skips_span_gaps
++        PASS [   0.004s] ( 27/313) memdiver-core module::tests::map_finds_modules_by_address
++        PASS [   0.004s] ( 28/313) memdiver-core pattern::tests::detects_all_wildcard_patterns
++        PASS [   0.003s] ( 29/313) memdiver-core pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token
++        PASS [   0.008s] ( 30/313) memdiver-core exports::tests::malformed_formats_keep_the_parser_source
++        PASS [   0.005s] ( 31/313) memdiver-core module::tests::exposes_properties
++        PASS [   0.003s] ( 32/313) memdiver-core pattern::tests::parses_exact_and_wildcard_bytes
++        PASS [   0.005s] ( 33/313) memdiver-core memory::tests::default_is_readable_handles_empty_and_overflowing_ranges
++        PASS [   0.004s] ( 34/313) memdiver-core pattern::tests::matching_checks_offsets_and_overflow
++        PASS [   0.004s] ( 35/313) memdiver-core pattern::tests::options_are_chainable
++        PASS [   0.004s] ( 36/313) memdiver-core pattern::tests::finds_overlapping_matches
++        PASS [   0.004s] ( 37/313) memdiver-core pattern::tests::lone_question_mark_is_a_full_wildcard
++        PASS [   0.005s] ( 38/313) memdiver-core pattern::tests::optimized_scanner_agrees_with_naive_scanner
++        PASS [   0.005s] ( 39/313) memdiver-core pattern::tests::exact_constructors_round_trip
++        PASS [   0.003s] ( 40/313) memdiver-core process::tests::unavailable_names_are_never_verified
++        PASS [   0.008s] ( 41/313) memdiver-core memory::tests::memory_is_object_safe
++        PASS [   0.003s] ( 42/313) memdiver-core process::tests::process_is_send_and_sync
++        PASS [   0.003s] ( 43/313) memdiver-core process::tests::identity_must_match_exactly
++        PASS [   0.003s] ( 44/313) memdiver-core process::tests::write_code_cache_coherence_guarantee_applies_on_x86
++        PASS [   0.003s] ( 45/313) memdiver-core pointer::tests::pointer_width_bytes
++        PASS [   0.003s] ( 46/313) memdiver-core process::tests::access_levels_report_writability
++        PASS [   0.003s] ( 47/313) memdiver-core process::tests::detects_short_reads_and_writes
++        PASS [   0.003s] ( 48/313) memdiver-core process_info::tests::matches_executable_file_name
++        PASS [   0.004s] ( 49/313) memdiver-core pointer::tests::pointer_addition_respects_target_width
++        PASS [   0.005s] ( 50/313) memdiver-core pattern::tests::wildcard_only_patterns_match_everywhere
++        PASS [   0.006s] ( 51/313) memdiver-core pattern::tests::unique_search_reports_missing_and_exact_ambiguity
++        PASS [   0.004s] ( 52/313) memdiver-core process::tests::validates_address_ranges
++        PASS [   0.004s] ( 53/313) memdiver-core process_info::tests::matches_name_using_platform_case_rules
++        PASS [   0.003s] ( 54/313) memdiver-core region::tests::containment_is_half_open
++        PASS [   0.004s] ( 55/313) memdiver-core process_info::tests::exposes_fields
++        PASS [   0.004s] ( 56/313) memdiver-core region::tests::end_saturates_at_address_space_limit
++        PASS [   0.003s] ( 57/313) memdiver-core scan::tests::finds_pattern_with_leading_wildcard
++        PASS [   0.004s] ( 58/313) memdiver-core scan::tests::all_wildcard_pattern_matches_every_start
++        PASS [   0.003s] ( 59/313) memdiver-core scan::tests::scan_ranges_merge_adjacent_readable_regions
++        PASS [   0.004s] ( 60/313) memdiver-core region::tests::map_finds_regions_by_address
++        PASS [   0.004s] ( 61/313) memdiver-core scan::tests::scan_ranges_clip_to_a_module_before_merging
++        PASS [   0.003s] ( 62/313) memdiver-core signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands
++        PASS [   0.004s] ( 63/313) memdiver-core scan::tests::matches_overlapping_occurrences
++        PASS [   0.003s] ( 64/313) memdiver-core scan::tests::skips_failed_chunk_reads
++        PASS [   0.004s] ( 65/313) memdiver-core scan::tests::respects_alignment_and_result_limit
++        PASS [   0.003s] ( 66/313) memdiver-core signature::tests::exposes_signature_metadata
++        PASS [   0.010s] ( 67/313) memdiver-core pattern::tests::rejects_empty_and_malformed_patterns
++        PASS [   0.008s] ( 68/313) memdiver-core pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain
++        PASS [   0.005s] ( 69/313) memdiver-core region::tests::exposes_properties
++        PASS [   0.009s] ( 70/313) memdiver-core pattern::tests::whitespace_is_optional
++        PASS [   0.004s] ( 71/313) memdiver-core scan::tests::scan_ranges_do_not_scan_span_gaps
++        PASS [   0.016s] ( 72/313) memdiver-core exports::tests::keeps_absolute_exec_elf_symbols
++        PASS [   0.003s] ( 73/313) memdiver-core signature::tests::file_and_loaded_scans_share_rva_evidence
++        PASS [   0.006s] ( 74/313) memdiver-core scan::tests::alignment_uses_the_absolute_address
++        PASS [   0.004s] ( 75/313) memdiver-core signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed
++        PASS [   0.006s] ( 76/313) memdiver-core signature::tests::expected_rva_is_mandatory_evidence
++        PASS [   0.003s] ( 77/313) memdiver-core signature::tests::resolves_address_operands_and_rip_relative_targets
++        PASS [   0.005s] ( 78/313) memdiver-core signature::tests::relative_rules_validate_instruction_bounds_and_targets
++        PASS [   0.006s] ( 79/313) memdiver-core signature::tests::matches_do_not_cross_sections
++        PASS [   0.004s] ( 80/313) memdiver-core strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix
++        PASS [   0.004s] ( 81/313) memdiver-core strings::tests::c_string_at_mapping_end_keeps_the_terminator
++        PASS [   0.005s] ( 82/313) memdiver-core signature::tests::null_and_out_of_image_address_operands_fail
++        PASS [   0.004s] ( 83/313) memdiver-core signature::tests::truncated_sections_report_signature_read_errors
++        PASS [   0.004s] ( 84/313) memdiver-core signature::tests::resolves_match_match_minus_relative_and_absolute_pointer
++        PASS [   0.005s] ( 85/313) memdiver-core signature::tests::resolution_failure_types_are_distinguishable
++        PASS [   0.004s] ( 86/313) memdiver-core strings::tests::c_string_later_chunk_fatal_error_is_propagated
++        PASS [   0.004s] ( 87/313) memdiver-core signature::tests::section_filters_select_only_eligible_sections
++        PASS [   0.003s] ( 88/313) memdiver-core testing::tests::pointers_respect_target_width
++        PASS [   0.007s] ( 89/313) memdiver-core strings::tests::c_string_without_terminator_returns_the_readable_prefix
++        PASS [   0.007s] ( 90/313) memdiver-core testing::tests::buffer_memory_bounds_are_enforced
++        PASS [   0.007s] ( 91/313) memdiver-core strings::tests::utf16_string_without_terminator_returns_complete_units
++        PASS [   0.007s] ( 92/313) memdiver-core strings::tests::utf16_string_later_chunk_failure_returns_complete_units
++        PASS [   0.007s] ( 93/313) memdiver-core strings::tests::c_string_with_zero_first_transfer_is_an_error
++        PASS [   0.004s] ( 94/313) memdiver-core testing::tests::zero_string_windows_and_fault_parameters_are_rejected
++        PASS [   0.007s] ( 95/313) memdiver-core testing::tests::buffer_memory_reads_and_writes
++        PASS [   0.006s] ( 96/313) memdiver-core testing::tests::injected_faults_fire_before_mapping_checks
++        PASS [   0.004s] ( 97/313) memdiver-core wine::tests::a_command_line_alone_never_matches
++        PASS [   0.005s] ( 98/313) memdiver-core testing::tests::pointer_chains_resolve_and_stop_at_null
++        PASS [   0.008s] ( 99/313) memdiver-core strings::tests::utf16_string_at_mapping_end_keeps_the_terminator
++        PASS [   0.005s] (100/313) memdiver-core testing::tests::typed_alias_helpers_round_trip_without_alignment
++        PASS [   0.004s] (101/313) memdiver-core wine::tests::accepts_a_wine_process_that_maps_the_game
++        PASS [   0.013s] (102/313) memdiver-core scan::tests::finds_pattern_across_chunk_boundary
++        PASS [   0.005s] (103/313) memdiver-core wine::tests::classifies_an_exact_image_name
++        PASS [   0.006s] (104/313) memdiver-core testing::tests::sparse_regions_queries_and_protection_are_consistent
++        PASS [   0.003s] (105/313) memdiver-core wine::tests::ignores_non_executable_and_unrelated_mappings
++        PASS [   0.006s] (106/313) memdiver-core testing::tests::read_only_regions_reject_writes
++        PASS [   0.003s] (107/313) memdiver-core wine::tests::maps_parsing_preserves_non_utf8_paths
++        PASS [   0.003s] (108/313) memdiver-core wine::tests::tolerates_the_fifteen_character_comm_limit
++        PASS [   0.003s] (109/313) memdiver-core wine::tests::matches_only_the_file_name
++        PASS [   0.004s] (110/313) memdiver-core wine::tests::extracts_unix_and_windows_base_names
++        PASS [   0.003s] (111/313) memdiver-core wine::tests::finds_the_image_base_below_the_text_mapping
++        PASS [   0.007s] (112/313) memdiver-core testing::tests::unterminated_strings_fail_strict_reads
++        PASS [   0.009s] (113/313) memdiver-core testing::tests::injected_failures_short_reads_and_counters_are_deterministic
++        PASS [   0.004s] (114/313) memdiver-core wine::tests::rejects_a_launcher_that_only_mentions_the_game
++        PASS [   0.005s] (115/313) memdiver-core wine::tests::maps_parsing_skips_the_padded_inode_column
++        PASS [   0.005s] (116/313) memdiver-core wine::tests::recognises_wine_and_proton_processes
++        PASS [   0.004s] (117/313) memdiver-image tests::directories_are_bounded_by_the_optional_header
++        PASS [   0.006s] (118/313) memdiver-image tests::decodes_imports_by_ordinal
++        PASS [   0.006s] (119/313) memdiver-image tests::decodes_imports_for_both_widths
++        PASS [   0.004s] (120/313) memdiver-image tests::parses_pe32_and_pe32_plus_headers
++        PASS [   0.004s] (121/313) memdiver-image tests::rejects_zero_sections_and_hostile_rvas
++        PASS [   0.007s] (122/313) memdiver-image tests::decoded_export_string_budget_rejects_repeated_names
++        PASS [   0.007s] (123/313) memdiver-image tests::decodes_named_ordinal_and_forwarded_exports
++        PASS [   0.004s] (124/313) memdiver-image tests::rejects_corrupt_headers
++        PASS [   0.005s] (125/313) memdiver-image tests::parses_real_pe_executable_when_available
++        PASS [   0.003s] (126/313) memdiver-image tests::unterminated_import_descriptors_are_an_error
++        PASS [   0.005s] (127/313) memdiver-image tests::ranges_cannot_cross_section_or_raw_data_boundaries
++        PASS [   0.004s] (128/313) memdiver-integration-tests::allocation dropped_allocations_are_released
++        PASS [   0.008s] (129/313) memdiver-image tests::deterministic_hostile_mutations_never_panic
++        PASS [   0.006s] (130/313) memdiver-image tests::rejects_bad_export_tables_without_panicking
++        PASS [   0.007s] (131/313) memdiver-image tests::loaded_layout_translates_and_decodes_rvas
++        PASS [   0.004s] (132/313) memdiver-integration-tests::allocation impossible_allocation_requests_are_refused
++        PASS [   0.004s] (133/313) memdiver-integration-tests::allocation executable_allocations_report_their_protection
++        PASS [   0.007s] (134/313) memdiver-image tests::translates_rvas_and_sections
++        PASS [   0.008s] (135/313) memdiver-image tests::exposes_all_header_metadata_and_directory_state
++        PASS [   0.008s] (136/313) memdiver-image tests::section_raw_loaded_and_scan_helpers_match_consumers
++        PASS [   0.005s] (137/313) memdiver-integration-tests::allocation protect_local_reports_the_previous_protection
++        PASS [   0.005s] (138/313) memdiver-integration-tests::lifecycle opening_a_nonexistent_process_reports_not_found
++        PASS [   0.006s] (139/313) memdiver-integration-tests::allocation local_near_allocations_lie_within_the_signed_window
++        PASS [   0.013s] (140/313) memdiver-image tests::decoded_import_item_budget_rejects_repeated_thunks
++        PASS [   0.011s] (141/313) memdiver-image tests::excessive_repeated_import_descriptors_are_fail_closed
++        PASS [   0.006s] (142/313) memdiver-integration-tests::allocation local_allocations_round_trip_and_free_exactly_once
++        PASS [   0.006s] (143/313) memdiver-integration-tests::allocation remote::remote_allocation_semantics_match_the_platform
++        PASS [   0.005s] (144/313) memdiver-integration-tests::local_memory access_memory_adapts_the_buffer_test_double
++        PASS [   0.005s] (145/313) memdiver-integration-tests::local_memory direct_reads_need_a_binding_and_agree_with_process_self
++        PASS [   0.007s] (146/313) memdiver-integration-tests::lifecycle scanning_a_dead_process_is_an_error
++        PASS [   0.004s] (147/313) memdiver-integration-tests::local_memory unmapped_process_self_reads_fail_with_context
++        PASS [   0.007s] (148/313) memdiver-integration-tests::lifecycle self_access_works_and_matches_regions
++        PASS [   0.003s] (149/313) memdiver-integration-tests::local_memory zero_length_operations_are_no_ops
++        PASS [   0.004s] (150/313) memdiver-integration-tests::memory_trait sparse_buffer_faults_prove_failures_are_structured
++        PASS [   0.007s] (151/313) memdiver-integration-tests::local_memory process_self_round_trips_local_storage
++        PASS [   0.007s] (152/313) memdiver-integration-tests::local_memory local_regions_report_kind_and_paths
++        PASS [   0.005s] (153/313) memdiver-integration-tests::navigation detects_pointer_width_and_resolves_chains
++        PASS [   0.005s] (154/313) memdiver-integration-tests::memory_trait typed_helpers_write_code_and_chains_share_the_trait
++        PASS [   0.004s] (155/313) memdiver-integration-tests::navigation pointer_chain_null_pointer_is_reported
++        PASS [   0.007s] (156/313) memdiver-integration-tests::local_memory scoped_local_code_write_restores_the_original_protection
++        PASS [   0.003s] (157/313) memdiver-integration-tests::navigation reads_32_bit_pointers_on_any_host
++        PASS [   0.007s] (158/313) memdiver-integration-tests::local_memory unmapped_queries_return_no_region
++        PASS [   0.008s] (159/313) memdiver-integration-tests::navigation c_string_prefix_at_a_mapping_boundary
++        PASS [   0.008s] (160/313) memdiver-integration-tests::navigation long_strings_span_read_chunks
++        PASS [   0.020s] (161/313) memdiver-image tests::never_panics_on_truncated_input
++        PASS [   0.010s] (162/313) memdiver-integration-tests::memory_trait the_same_dyn_code_runs_against_process_and_buffer_memory
++        PASS [   0.009s] (163/313) memdiver-integration-tests::navigation pointer_chain_overflow_is_reported
++        PASS [   0.006s] (164/313) memdiver-integration-tests::process_selection read_only_handles_can_read_but_not_write_or_protect
++        PASS [   0.007s] (165/313) memdiver-integration-tests::process_selection read_only_open_still_exposes_identity
++        PASS [   0.017s] (166/313) memdiver-integration-tests::lifecycle handle_reflects_the_process_lifecycle
++        PASS [   0.017s] (167/313) memdiver-integration-tests::lifecycle an_exited_fixture_is_not_alive_and_wait_reports_exit
++        PASS [   0.006s] (168/313) memdiver-integration-tests::queries linux_special_mappings_are_private_and_paths_are_absolute
++        PASS [   0.007s] (169/313) memdiver-integration-tests::queries changing_protection_is_unsupported_on_linux
++        PASS [   0.010s] (170/313) memdiver-integration-tests::navigation reads_bounded_utf16_strings
++        PASS [   0.004s] (171/313) memdiver-integration-tests::queries modules_include_the_fixture_executable
++        PASS [   0.005s] (172/313) memdiver-integration-tests::queries regions_cover_the_fixture_buffer_and_are_sorted
++        PASS [   0.013s] (173/313) memdiver-integration-tests::navigation reads_bounded_c_strings
++        PASS [   0.010s] (174/313) memdiver-integration-tests::queries empty_protection_ranges_are_rejected
++        PASS [   0.005s] (175/313) memdiver-integration-tests::read_write read_only_batch_writes_are_rejected
++        PASS [   0.006s] (176/313) memdiver-integration-tests::read_write batch_errors_identify_the_failing_entry
++        PASS [   0.007s] (177/313) memdiver-integration-tests::read_write batch_reads_and_writes_work_in_order
++        PASS [   0.005s] (178/313) memdiver-integration-tests::read_write rejects_overflowing_ranges_without_an_os_call
++        PASS [   0.006s] (179/313) memdiver-integration-tests::read_write typed_values_round_trip_through_the_target
++        PASS [   0.014s] (180/313) memdiver-integration-tests::process_selection unknown_process_name_is_reported
++        PASS [   0.005s] (181/313) memdiver-integration-tests::read_write writes_are_visible_to_the_target_process
++        PASS [   0.008s] (182/313) memdiver-integration-tests::read_write reads_entire_buffer_two_ways
++        PASS [   0.010s] (183/313) memdiver-integration-tests::queries snapshot_maps_match_the_vectors
++        PASS [   0.009s] (184/313) memdiver-integration-tests::read_write reports_allocation_failure_for_impossible_buffers
++        PASS [   0.010s] (185/313) memdiver-integration-tests::read_write reports_unmapped_reads_and_writes_with_context
++        PASS [   0.012s] (186/313) memdiver-integration-tests::read_write short_read_at_a_mapping_boundary_reports_partial
++        PASS [   0.006s] (187/313) memdiver-integration-tests::scanning public_slice_scanning_supports_compact_patterns_and_unique_resolution
++        PASS [   0.013s] (188/313) memdiver-integration-tests::read_write reads_subranges_and_unaligned_typed_values
++        PASS [   0.011s] (189/313) memdiver-integration-tests::read_write works_concurrently_from_multiple_threads
++        PASS [   0.007s] (190/313) memdiver-integration-tests::scanning module_at_reports_module_bounds
++        PASS [   0.023s] (191/313) memdiver-integration-tests::process_selection duplicate_process_names_are_reported_as_ambiguous
++        PASS [   0.012s] (192/313) memdiver-integration-tests::read_write zero_length_operations_do_not_touch_the_target
++        PASS [   0.006s] (193/313) memdiver-integration-tests::signature public_signature_builders_and_scans_work_without_a_process
++        PASS [   0.005s] (194/313) memdiver-integration-tests::system debug_privilege_is_unsupported_on_linux
++        PASS [   0.009s] (195/313) memdiver-integration-tests::scanning zero_sized_value_scan_is_rejected
++        PASS [   0.015s] (196/313) memdiver-integration-tests::scanning find_pattern_enumerates_all_modules
++        PASS [   0.007s] (197/313) memdiver-integration-tests::system device_backed_module_files_are_rejected_before_reading
++        PASS [   0.007s] (198/313) memdiver-integration-tests::write_code read_only_handles_reject_non_empty_code_writes
++        PASS [   0.017s] (199/313) memdiver-integration-tests::scanning finds_pattern_across_adjacent_readable_mappings
++        PASS [   0.007s] (200/313) memdiver-integration-tests::write_code rejects_overflowing_code_write_ranges_without_an_os_call
++        PASS [   0.030s] (201/313) memdiver-integration-tests::process_selection process_list_reports_the_fixture
++        PASS [   0.006s] (202/313) memdiver-integration-tests::write_code zero_length_code_writes_are_no_ops
++        PASS [   0.007s] (203/313) memdiver-integration-tests::write_code writes_existing_bytes_to_read_only_executable_code_on_linux
++        PASS [   0.011s] (204/313) memdiver-integration-tests::system exec_invalidates_the_pinned_memory_descriptor
++        PASS [   0.021s] (205/313) memdiver-integration-tests::scanning alignment_and_result_limit_are_applied
++        PASS [   0.007s] (206/313) memdiver-integration-tests::bin/memdiver-fixture tests::hex_encodes_lowercase
++        PASS [   0.003s] (207/313) memdiver-local local::tests::local_backends_report_the_current_process
++        PASS [   0.005s] (208/313) memdiver-local local::tests::direct_mode_agrees_with_a_current_process_read
++        PASS [   0.011s] (209/313) memdiver-integration-tests::write_code writes_code_to_the_fixture_heap
++        PASS [   0.005s] (210/313) memdiver-local local::tests::local_address_fits_checks_the_host_pointer_width
++        PASS [   0.005s] (211/313) memdiver-local local::tests::guarded_mode_is_explicitly_unavailable
++        PASS [   0.008s] (212/313) memdiver-integration-tests::bin/memdiver-fixture tests::pattern_is_deterministic_and_wraps
++        PASS [   0.021s] (213/313) memdiver-integration-tests::scanning result_limit_is_enforced
++        PASS [   0.006s] (214/313) memdiver-local local::tests::process_self_reads_and_writes_local_storage
++        PASS [   0.003s] (215/313) memdiver-local local::tests::zero_length_writes_and_code_writes_are_no_ops
++        PASS [   0.005s] (216/313) memdiver-local local::tests::snapshot_reads_map_local_errors_to_faults
++        PASS [   0.008s] (217/313) memdiver-local local::tests::scoped_code_write_restores_the_original_protection
++        PASS [   0.009s] (218/313) memdiver-local local::tests::mapping_boundary_yields_a_partial_read
++        PASS [   0.005s] (219/313) memdiver-local local::tests::zero_length_reads_are_no_ops_in_every_mode
++        PASS [   0.006s] (220/313) memdiver-local local::tests::unmapped_reads_fail_and_queries_report_no_region
++        PASS [   0.007s] (221/313) memdiver-local local::tests::unbound_direct_reads_are_refused
++        PASS [   0.005s] (222/313) memdiver-local platform::tests::composite_errors_keep_both_failures_and_the_count
++        PASS [   0.008s] (223/313) memdiver-local local::tests::session_batches_reads_and_refuses_reentry
++        PASS [   0.005s] (224/313) memdiver-local platform::tests::restore_only_failure_reports_the_written_length
++        PASS [   0.005s] (225/313) memdiver-local platform::tests::maps_lines_parse_paths_kinds_and_padding
++        PASS [   0.008s] (226/313) memdiver-local local::tests::wrong_thread_reads_are_refused
++        PASS [   0.005s] (227/313) memdiver-local platform::tests::volatile_copy_handles_aligned_and_unaligned_sources
++        PASS [   0.028s] (228/313) memdiver-integration-tests::scanning region_scans_find_heap_patterns_that_module_scans_do_not
++        PASS [   0.013s] (229/313) memdiver-local local::tests::process_self_memory_serves_concurrent_readers_and_writers
++        PASS [   0.032s] (230/313) memdiver-integration-tests::scanning finds_typed_values_in_memory_and_modules
++        PASS [   0.005s] (231/313) memdiver-local region_cache::tests::a_grown_region_answers_without_a_requery
++        PASS [   0.006s] (232/313) memdiver-local platform::tests::write_failure_without_restore_problem_is_unchanged
++        PASS [   0.006s] (233/313) memdiver-local platform::tests::zero_length_code_write_is_a_no_op
++        PASS [   0.030s] (234/313) memdiver-integration-tests::scanning wildcard_and_nibble_masks_match
++        PASS [   0.004s] (235/313) memdiver-local region_cache::tests::adapter_copies_and_maps_faults
++        PASS [   0.006s] (236/313) memdiver-local raw::tests::raw_accessors_work_on_unaligned_storage
++        PASS [   0.005s] (237/313) memdiver-local region_cache::tests::a_query_without_an_answer_is_a_refusal
++        PASS [   0.004s] (238/313) memdiver-local region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing
++        PASS [   0.005s] (239/313) memdiver-local region_cache::tests::adapter_distinguishes_backend_failures
++        PASS [   0.005s] (240/313) memdiver-local region_cache::tests::core_regions_can_be_constructed
++        PASS [   0.004s] (241/313) memdiver-local region_cache::tests::frame_stamp_follows_context_static
++        PASS [   0.004s] (242/313) memdiver-local region_cache::tests::full_cache_starts_over
++        PASS [   0.006s] (243/313) memdiver-local region_cache::tests::empty_lasting_bounds_keep_nothing
++        PASS [   0.004s] (244/313) memdiver-local region_cache::tests::frame_stamp_refuses_unmapped_contexts
++        PASS [   0.004s] (245/313) memdiver-local region_cache::tests::fields_decode_little_endian_and_reject_short_blocks
++        PASS [   0.006s] (246/313) memdiver-local region_cache::tests::empty_ranges_are_covered_without_a_query
++        PASS [   0.004s] (247/313) memdiver-local region_cache::tests::grown_region_replaces_covered_ranges
++        PASS [   0.004s] (248/313) memdiver-local region_cache::tests::lasting_bounds_reject_regions_that_cross_them
++        PASS [   0.005s] (249/313) memdiver-local region_cache::tests::lasting_answers_survive_clear
++        PASS [   0.003s] (250/313) memdiver-local region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear
++        PASS [   0.008s] (251/313) memdiver-local region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges
++        PASS [   0.009s] (252/313) memdiver-local region_cache::tests::bad_answers_are_refused_and_not_remembered
++        PASS [   0.012s] (253/313) memdiver-local region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part
++        PASS [   0.006s] (254/313) memdiver-local::puffin_scopes scopes_are_recorded_only_while_puffin_is_on
++        PASS [   0.033s] (255/313) memdiver-integration-tests::system resolves_libc_exports
++        PASS [   0.056s] (256/313) memdiver-integration-tests::process_selection lists_processes_and_opens_the_current_process_by_name
++        PASS [   0.069s] (257/313) memdiver-integration-tests::discovery discovery_finds_the_fixture_and_verifies_the_open
++        PASS [   0.100s] (258/313) memdiver-core pattern::tests::accepts_the_exact_pattern_limit
++        PASS [   0.008s] (259/313) memdiver-sys linux::tests::a_second_hinted_local_claim_is_refused_not_moved
++        PASS [   0.105s] (260/313) memdiver-core pattern::tests::rejects_oversized_patterns
++        PASS [   0.003s] (261/313) memdiver-sys linux::tests::builds_target_relative_paths_and_rejects_escapes
++        PASS [   0.004s] (262/313) memdiver-sys linux::tests::classifies_io_errors
++        PASS [   0.003s] (263/313) memdiver-sys linux::tests::modules_do_not_merge_distinct_files_with_one_path
++        PASS [   0.002s] (264/313) memdiver-sys linux::tests::modules_ignore_anonymous_executable_mappings
++        PASS [   0.003s] (265/313) memdiver-sys linux::tests::modules_keep_discontiguous_mappings
++        PASS [   0.003s] (266/313) memdiver-sys linux::tests::modules_merge_executable_mappings_only
++        PASS [   0.003s] (267/313) memdiver-sys linux::tests::parses_pathname_column_padding
++        PASS [   0.003s] (268/313) memdiver-sys linux::tests::parse_maps_sorts_and_numbers_lines
++        PASS [   0.120s] (269/313) memdiver-core pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path
++        PASS [   0.003s] (270/313) memdiver-sys linux::tests::parses_paths_with_spaces_and_deleted_suffix
++        PASS [   0.003s] (271/313) memdiver-sys linux::tests::parses_regular_maps_entry
++        PASS [   0.003s] (272/313) memdiver-sys linux::tests::parses_shared_and_write_only_permissions
++        PASS [   0.003s] (273/313) memdiver-sys linux::tests::parses_stat_and_start_time
++        PASS [   0.002s] (274/313) memdiver-sys linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses
++        PASS [   0.003s] (275/313) memdiver-sys linux::tests::parses_zombie_state
++        PASS [   0.003s] (276/313) memdiver-sys linux::tests::path_free_parse_omits_paths_but_keeps_kind
++        PASS [   0.112s] (277/313) memdiver-core wine::tests::discovers_a_process_named_like_the_game
++        PASS [   0.002s] (278/313) memdiver-sys linux::tests::poll_timeout_rounds_up_and_caps
++        PASS [   0.002s] (279/313) memdiver-sys linux::tests::preserves_non_utf8_mapping_paths
++        PASS [   0.002s] (280/313) memdiver-sys linux::tests::polling_fallback_respects_timeout
++        PASS [   0.008s] (281/313) memdiver-sys linux::tests::poll_helper_wakes_and_times_out
++        PASS [   0.003s] (282/313) memdiver-sys linux::tests::rejects_malformed_maps_lines
++        PASS [   0.003s] (283/313) memdiver-sys linux::tests::process_info_reports_identity
++        PASS [   0.003s] (284/313) memdiver-sys linux::tests::rejects_malformed_stat
++        PASS [   0.002s] (285/313) memdiver-sys linux::tests::special_mappings_have_no_path
++        PASS [   0.003s] (286/313) memdiver-sys linux::tests::rejects_procfs_offsets_beyond_i64
++        PASS [   0.002s] (287/313) memdiver-sys tests::bounded_file_read_enforces_regular_file_and_size
++        PASS [   0.002s] (288/313) memdiver-sys linux::tests::start_time_mismatch_is_reported_as_exited
++        PASS [   0.003s] (289/313) memdiver-sys tests::error_display_is_the_platform_message
++        PASS [   0.002s] (290/313) memdiver-sys tests::partial_transfer_count_is_available
++        PASS [   0.003s] (291/313) memdiver-sys tests::protection_flags_are_queryable
++        PASS [   0.003s] (292/313) memdiver-sys tests::protection_supports_set_operations
++        PASS [   0.107s] (293/313) memdiver-integration-tests::system wait_reports_timeout_then_exit
++        PASS [   0.064s] (294/313) memdiver-sys linux::tests::polling_fallback_observes_exit
++        PASS [   0.160s] (295/313) memdiver-integration-tests::profiling every_layer_records_scopes_only_while_puffin_is_on
++        PASS [   0.133s] (296/313) memdiver-local::bench/local_reads read/direct_session/8
++        PASS [   0.146s] (297/313) memdiver-local::bench/local_reads read/direct_cold/64
++        PASS [   0.150s] (298/313) memdiver-local::bench/local_reads read/process_self/4096
++        PASS [   0.160s] (299/313) memdiver-local::bench/local_reads read/direct_session/64
++        PASS [   0.167s] (300/313) memdiver-local::bench/local_reads read/direct_warm/64
++        PASS [   0.166s] (301/313) memdiver-local::bench/local_reads snapshot/read_u64
++        PASS [   0.175s] (302/313) memdiver-local::bench/local_reads read/direct_session/4096
++        PASS [   0.187s] (303/313) memdiver-local::bench/local_reads read/direct_warm/4096
++        PASS [   0.194s] (304/313) memdiver-local::bench/local_reads read/process_self/8
++        PASS [   0.196s] (305/313) memdiver-local::bench/local_reads snapshot/read_u32
++        PASS [   0.205s] (306/313) memdiver-local::bench/local_reads read/direct_warm/8
++        PASS [   0.210s] (307/313) memdiver-local::bench/local_reads region/query
++        PASS [   0.218s] (308/313) memdiver-local::bench/local_reads read/direct_lasting/64
++        PASS [   0.221s] (309/313) memdiver-local::bench/local_reads snapshot/walk_256_u32
++        PASS [   0.220s] (310/313) memdiver-local::bench/local_reads write/write_code_8
++        PASS [   0.238s] (311/313) memdiver-local::bench/local_reads read/process_self/64
++        PASS [   0.241s] (312/313) memdiver-local::bench/local_reads write/process_self_8
++        PASS [   0.252s] (313/313) memdiver-local::bench/local_reads region/regions
++────────────
++     Summary [   0.347s] 313 tests run: 313 passed, 0 skipped
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.14s; merged doctests compilation took 0.13s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 51) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 626) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
++
++all doctests ran in 0.16s; merged doctests compilation took 0.13s
++   Doc-tests memdiver_image
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_local
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
++   Generated <repo>/target/doc/memdiver/index.html and 5 other files
++exit=0
+diff --git a/reports/md-review-budget/just-ci.log b/reports/md-review-budget/just-ci.log
+new file mode 100644
+index 0000000..4fee0ab
+--- /dev/null
++++ b/reports/md-review-budget/just-ci.log
+@@ -0,0 +1,377 @@
++cargo fmt --all -- --check
++cargo clippy --workspace --all-targets --all-features -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
++cargo nextest run --workspace --all-targets --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
++────────────
++ Nextest run ID adf0f756-4784-40ee-8dfb-5d9f3e9e8f3a with nextest profile: default
++    Starting 313 tests across 24 binaries
++        PASS [   0.003s] (  1/313) memdiver-core error::tests::display_includes_context
++        PASS [   0.003s] (  2/313) memdiver-core exports::tests::prefers_the_default_symbol_version
++        PASS [   0.003s] (  3/313) memdiver-core error::tests::policy_and_module_errors_carry_context
++        PASS [   0.003s] (  4/313) memdiver-core allocation::tests::covered_detects_overlaps_with_committed_ranges
++        PASS [   0.003s] (  5/313) memdiver-core address::tests::formats_as_hex
++        PASS [   0.004s] (  6/313) memdiver-core allocation::tests::near_search_refuses_when_every_hint_is_taken
++        PASS [   0.004s] (  7/313) memdiver-core allocation::tests::rounded_sizes_cover_whole_pages_and_reject_zero
++        PASS [   0.004s] (  8/313) memdiver-core exports::tests::duplicate_module_names_are_ambiguous
++        PASS [   0.004s] (  9/313) memdiver-core error::tests::alloc_error_preserves_length
++        PASS [   0.004s] ( 10/313) memdiver-core address::tests::checked_host_width_conversions_reject_truncation
++        PASS [   0.004s] ( 11/313) memdiver-core exports::tests::rebases_pe_export_rvas
++        PASS [   0.004s] ( 12/313) memdiver-core allocation::tests::near_search_skips_hints_outside_the_application_range
++        PASS [   0.004s] ( 13/313) memdiver-core exports::tests::rebases_dynamic_elf_symbols
++        PASS [   0.005s] ( 14/313) memdiver-core exports::tests::malformed_pe_keeps_the_image_parser_source
++        PASS [   0.005s] ( 15/313) memdiver-core exports::tests::keeps_absolute_exec_elf_symbols
++        PASS [   0.005s] ( 16/313) memdiver-core address::tests::checked_arithmetic_reports_overflow
++        PASS [   0.005s] ( 17/313) memdiver-core error::tests::unsupported_display_mentions_platform
++        PASS [   0.005s] ( 18/313) memdiver-core address::tests::converts_from_numeric_types
++        PASS [   0.005s] ( 19/313) memdiver-core error::tests::code_write_error_keeps_both_failures_and_context
++        PASS [   0.006s] ( 20/313) memdiver-core exports::tests::malformed_formats_keep_the_parser_source
++        PASS [   0.006s] ( 21/313) memdiver-core exports::tests::corrupt_pe_export_directory_is_an_error
++        PASS [   0.007s] ( 22/313) memdiver-core allocation::tests::near_search_returns_the_first_successful_attempt
++        PASS [   0.007s] ( 23/313) memdiver-core allocation::tests::freed_allocations_do_not_release_twice
++        PASS [   0.007s] ( 24/313) memdiver-core allocation::tests::near_hints_start_closest_and_alternate_sides
++        PASS [   0.003s] ( 25/313) memdiver-core module::tests::containment_skips_span_gaps
++        PASS [   0.003s] ( 26/313) memdiver-core module::tests::map_finds_modules_by_address
++        PASS [   0.003s] ( 27/313) memdiver-core pattern::tests::detects_all_wildcard_patterns
++        PASS [   0.003s] ( 28/313) memdiver-core pattern::tests::malformed_giant_tokens_do_not_echo_the_whole_token
++        PASS [   0.004s] ( 29/313) memdiver-core memory::tests::memory_is_object_safe
++        PASS [   0.004s] ( 30/313) memdiver-core module::tests::exposes_properties
++        PASS [   0.004s] ( 31/313) memdiver-core pattern::tests::options_are_chainable
++        PASS [   0.006s] ( 32/313) memdiver-core pattern::tests::matching_checks_offsets_and_overflow
++        PASS [   0.006s] ( 33/313) memdiver-core exports::tests::skips_pe_forwarders_and_ordinal_only_exports
++        PASS [   0.005s] ( 34/313) memdiver-core pattern::tests::parses_exact_and_wildcard_bytes
++        PASS [   0.006s] ( 35/313) memdiver-core pattern::tests::optimized_scanner_agrees_with_naive_scanner
++        PASS [   0.007s] ( 36/313) memdiver-core module::tests::unique_module_reports_ambiguity
++        PASS [   0.008s] ( 37/313) memdiver-core pattern::tests::lone_question_mark_is_a_full_wildcard
++        PASS [   0.006s] ( 38/313) memdiver-core pattern::tests::unique_search_reports_missing_and_exact_ambiguity
++        PASS [   0.005s] ( 39/313) memdiver-core process::tests::access_levels_report_writability
++        PASS [   0.009s] ( 40/313) memdiver-core module::tests::containment_is_half_open
++        PASS [   0.008s] ( 41/313) memdiver-core pattern::tests::exact_constructors_round_trip
++        PASS [   0.007s] ( 42/313) memdiver-core pattern::tests::rejects_empty_and_malformed_patterns
++        PASS [   0.006s] ( 43/313) memdiver-core pattern::tests::whitespace_is_optional
++        PASS [   0.006s] ( 44/313) memdiver-core pattern::tests::wildcard_only_patterns_match_everywhere
++        PASS [   0.005s] ( 45/313) memdiver-core process::tests::identity_must_match_exactly
++        PASS [   0.003s] ( 46/313) memdiver-core process::tests::unavailable_names_are_never_verified
++        PASS [   0.006s] ( 47/313) memdiver-core process::tests::detects_short_reads_and_writes
++        PASS [   0.003s] ( 48/313) memdiver-core process::tests::write_code_cache_coherence_guarantee_applies_on_x86
++        PASS [   0.003s] ( 49/313) memdiver-core process_info::tests::exposes_fields
++        PASS [   0.010s] ( 50/313) memdiver-core pattern::tests::finds_overlapping_matches
++        PASS [   0.004s] ( 51/313) memdiver-core process_info::tests::matches_executable_file_name
++        PASS [   0.008s] ( 52/313) memdiver-core pointer::tests::pointer_width_bytes
++        PASS [   0.012s] ( 53/313) memdiver-core memory::tests::default_is_readable_handles_empty_and_overflowing_ranges
++        PASS [   0.003s] ( 54/313) memdiver-core region::tests::exposes_properties
++        PASS [   0.003s] ( 55/313) memdiver-core process_info::tests::matches_name_using_platform_case_rules
++        PASS [   0.003s] ( 56/313) memdiver-core scan::tests::finds_pattern_with_leading_wildcard
++        PASS [   0.003s] ( 57/313) memdiver-core region::tests::map_finds_regions_by_address
++        PASS [   0.008s] ( 58/313) memdiver-core process::tests::process_is_send_and_sync
++        PASS [   0.005s] ( 59/313) memdiver-core region::tests::end_saturates_at_address_space_limit
++        PASS [   0.005s] ( 60/313) memdiver-core scan::tests::matches_overlapping_occurrences
++        PASS [   0.005s] ( 61/313) memdiver-core scan::tests::all_wildcard_pattern_matches_every_start
++        PASS [   0.005s] ( 62/313) memdiver-core scan::tests::alignment_uses_the_absolute_address
++        PASS [   0.003s] ( 63/313) memdiver-core scan::tests::scan_ranges_merge_adjacent_readable_regions
++        PASS [   0.004s] ( 64/313) memdiver-core scan::tests::scan_ranges_clip_to_a_module_before_merging
++        PASS [   0.005s] ( 65/313) memdiver-core region::tests::containment_is_half_open
++        PASS [   0.008s] ( 66/313) memdiver-core process::tests::validates_address_ranges
++        PASS [   0.005s] ( 67/313) memdiver-core scan::tests::scan_ranges_do_not_scan_span_gaps
++        PASS [   0.011s] ( 68/313) memdiver-core pointer::tests::pointer_addition_respects_target_width
++        PASS [   0.004s] ( 69/313) memdiver-core scan::tests::skips_failed_chunk_reads
++        PASS [   0.003s] ( 70/313) memdiver-core signature::tests::fail_closed_validation_rejects_null_and_out_of_pattern_operands
++        PASS [   0.012s] ( 71/313) memdiver-core pointer::tests::the_cycle_check_finds_every_cycle_and_passes_a_chain
++        PASS [   0.004s] ( 72/313) memdiver-core signature::tests::null_and_out_of_image_address_operands_fail
++        PASS [   0.006s] ( 73/313) memdiver-core signature::tests::expected_rva_is_mandatory_evidence
++        PASS [   0.003s] ( 74/313) memdiver-core signature::tests::section_filters_select_only_eligible_sections
++        PASS [   0.004s] ( 75/313) memdiver-core signature::tests::resolves_match_match_minus_relative_and_absolute_pointer
++        PASS [   0.004s] ( 76/313) memdiver-core signature::tests::relative_rules_validate_instruction_bounds_and_targets
++        PASS [   0.007s] ( 77/313) memdiver-core signature::tests::exposes_signature_metadata
++        PASS [   0.004s] ( 78/313) memdiver-core signature::tests::resolution_failure_types_are_distinguishable
++        PASS [   0.009s] ( 79/313) memdiver-core scan::tests::respects_alignment_and_result_limit
++        PASS [   0.005s] ( 80/313) memdiver-core strings::tests::c_string_later_chunk_failure_returns_the_readable_prefix
++        PASS [   0.006s] ( 81/313) memdiver-core signature::tests::matches_do_not_cross_sections
++        PASS [   0.004s] ( 82/313) memdiver-core signature::tests::resolves_address_operands_and_rip_relative_targets
++        PASS [   0.004s] ( 83/313) memdiver-core signature::tests::truncated_sections_report_signature_read_errors
++        PASS [   0.004s] ( 84/313) memdiver-core strings::tests::c_string_at_mapping_end_keeps_the_terminator
++        PASS [   0.003s] ( 85/313) memdiver-core strings::tests::c_string_later_chunk_fatal_error_is_propagated
++        PASS [   0.007s] ( 86/313) memdiver-core signature::tests::missing_ambiguous_and_malformed_signatures_fail_closed
++        PASS [   0.007s] ( 87/313) memdiver-core signature::tests::file_and_loaded_scans_share_rva_evidence
++        PASS [   0.004s] ( 88/313) memdiver-core testing::tests::buffer_memory_bounds_are_enforced
++        PASS [   0.005s] ( 89/313) memdiver-core strings::tests::utf16_string_later_chunk_failure_returns_complete_units
++        PASS [   0.003s] ( 90/313) memdiver-core testing::tests::injected_faults_fire_before_mapping_checks
++        PASS [   0.006s] ( 91/313) memdiver-core strings::tests::c_string_with_zero_first_transfer_is_an_error
++        PASS [   0.013s] ( 92/313) memdiver-core scan::tests::finds_pattern_across_chunk_boundary
++        PASS [   0.003s] ( 93/313) memdiver-core testing::tests::pointers_respect_target_width
++        PASS [   0.003s] ( 94/313) memdiver-core testing::tests::sparse_regions_queries_and_protection_are_consistent
++        PASS [   0.003s] ( 95/313) memdiver-core wine::tests::accepts_a_wine_process_that_maps_the_game
++        PASS [   0.003s] ( 96/313) memdiver-core wine::tests::classifies_an_exact_image_name
++        PASS [   0.003s] ( 97/313) memdiver-core testing::tests::zero_string_windows_and_fault_parameters_are_rejected
++        PASS [   0.006s] ( 98/313) memdiver-core strings::tests::utf16_string_at_mapping_end_keeps_the_terminator
++        PASS [   0.003s] ( 99/313) memdiver-core testing::tests::read_only_regions_reject_writes
++        PASS [   0.004s] (100/313) memdiver-core testing::tests::typed_alias_helpers_round_trip_without_alignment
++        PASS [   0.005s] (101/313) memdiver-core wine::tests::a_command_line_alone_never_matches
++        PASS [   0.008s] (102/313) memdiver-core strings::tests::utf16_string_without_terminator_returns_complete_units
++        PASS [   0.009s] (103/313) memdiver-core strings::tests::c_string_without_terminator_returns_the_readable_prefix
++        PASS [   0.004s] (104/313) memdiver-core wine::tests::finds_the_image_base_below_the_text_mapping
++        PASS [   0.007s] (105/313) memdiver-core testing::tests::buffer_memory_reads_and_writes
++        PASS [   0.003s] (106/313) memdiver-core wine::tests::recognises_wine_and_proton_processes
++        PASS [   0.004s] (107/313) memdiver-core wine::tests::ignores_non_executable_and_unrelated_mappings
++        PASS [   0.003s] (108/313) memdiver-core wine::tests::rejects_a_launcher_that_only_mentions_the_game
++        PASS [   0.004s] (109/313) memdiver-image tests::decodes_imports_for_both_widths
++        PASS [   0.008s] (110/313) memdiver-core testing::tests::pointer_chains_resolve_and_stop_at_null
++        PASS [   0.005s] (111/313) memdiver-core wine::tests::matches_only_the_file_name
++        PASS [   0.005s] (112/313) memdiver-image tests::decodes_imports_by_ordinal
++        PASS [   0.007s] (113/313) memdiver-core wine::tests::extracts_unix_and_windows_base_names
++        PASS [   0.004s] (114/313) memdiver-image tests::decodes_named_ordinal_and_forwarded_exports
++        PASS [   0.006s] (115/313) memdiver-core wine::tests::maps_parsing_preserves_non_utf8_paths
++        PASS [   0.003s] (116/313) memdiver-image tests::directories_are_bounded_by_the_optional_header
++        PASS [   0.009s] (117/313) memdiver-core testing::tests::unterminated_strings_fail_strict_reads
++        PASS [   0.003s] (118/313) memdiver-image tests::parses_pe32_and_pe32_plus_headers
++        PASS [   0.006s] (119/313) memdiver-core wine::tests::maps_parsing_skips_the_padded_inode_column
++        PASS [   0.003s] (120/313) memdiver-image tests::exposes_all_header_metadata_and_directory_state
++        PASS [   0.006s] (121/313) memdiver-core wine::tests::tolerates_the_fifteen_character_comm_limit
++        PASS [   0.005s] (122/313) memdiver-image tests::loaded_layout_translates_and_decodes_rvas
++        PASS [   0.008s] (123/313) memdiver-image tests::decoded_export_string_budget_rejects_repeated_names
++        PASS [   0.004s] (124/313) memdiver-image tests::ranges_cannot_cross_section_or_raw_data_boundaries
++        PASS [   0.007s] (125/313) memdiver-image tests::deterministic_hostile_mutations_never_panic
++        PASS [   0.004s] (126/313) memdiver-image tests::rejects_bad_export_tables_without_panicking
++        PASS [   0.003s] (127/313) memdiver-image tests::section_raw_loaded_and_scan_helpers_match_consumers
++        PASS [   0.003s] (128/313) memdiver-integration-tests::allocation executable_allocations_report_their_protection
++        PASS [   0.014s] (129/313) memdiver-core testing::tests::injected_failures_short_reads_and_counters_are_deterministic
++        PASS [   0.004s] (130/313) memdiver-image tests::translates_rvas_and_sections
++        PASS [   0.003s] (131/313) memdiver-integration-tests::allocation local_allocations_round_trip_and_free_exactly_once
++        PASS [   0.005s] (132/313) memdiver-image tests::rejects_corrupt_headers
++        PASS [   0.004s] (133/313) memdiver-integration-tests::allocation dropped_allocations_are_released
++        PASS [   0.007s] (134/313) memdiver-image tests::parses_real_pe_executable_when_available
++        PASS [   0.005s] (135/313) memdiver-integration-tests::allocation impossible_allocation_requests_are_refused
++        PASS [   0.006s] (136/313) memdiver-image tests::rejects_zero_sections_and_hostile_rvas
++        PASS [   0.003s] (137/313) memdiver-integration-tests::lifecycle opening_a_nonexistent_process_reports_not_found
++        PASS [   0.006s] (138/313) memdiver-image tests::unterminated_import_descriptors_are_an_error
++        PASS [   0.010s] (139/313) memdiver-image tests::excessive_repeated_import_descriptors_are_fail_closed
++        PASS [   0.012s] (140/313) memdiver-image tests::decoded_import_item_budget_rejects_repeated_thunks
++        PASS [   0.007s] (141/313) memdiver-integration-tests::allocation local_near_allocations_lie_within_the_signed_window
++        PASS [   0.005s] (142/313) memdiver-integration-tests::allocation protect_local_reports_the_previous_protection
++        PASS [   0.005s] (143/313) memdiver-integration-tests::lifecycle handle_reflects_the_process_lifecycle
++        PASS [   0.004s] (144/313) memdiver-integration-tests::local_memory local_regions_report_kind_and_paths
++        PASS [   0.004s] (145/313) memdiver-integration-tests::local_memory scoped_local_code_write_restores_the_original_protection
++        PASS [   0.006s] (146/313) memdiver-integration-tests::allocation remote::remote_allocation_semantics_match_the_platform
++        PASS [   0.004s] (147/313) memdiver-integration-tests::local_memory process_self_round_trips_local_storage
++        PASS [   0.006s] (148/313) memdiver-integration-tests::lifecycle self_access_works_and_matches_regions
++        PASS [   0.004s] (149/313) memdiver-integration-tests::local_memory unmapped_process_self_reads_fail_with_context
++        PASS [   0.004s] (150/313) memdiver-integration-tests::local_memory zero_length_operations_are_no_ops
++        PASS [   0.005s] (151/313) memdiver-integration-tests::local_memory unmapped_queries_return_no_region
++        PASS [   0.007s] (152/313) memdiver-integration-tests::lifecycle scanning_a_dead_process_is_an_error
++        PASS [   0.004s] (153/313) memdiver-integration-tests::memory_trait typed_helpers_write_code_and_chains_share_the_trait
++        PASS [   0.004s] (154/313) memdiver-integration-tests::memory_trait sparse_buffer_faults_prove_failures_are_structured
++        PASS [   0.007s] (155/313) memdiver-integration-tests::local_memory direct_reads_need_a_binding_and_agree_with_process_self
++        PASS [   0.008s] (156/313) memdiver-integration-tests::local_memory access_memory_adapts_the_buffer_test_double
++        PASS [   0.004s] (157/313) memdiver-integration-tests::navigation pointer_chain_null_pointer_is_reported
++        PASS [   0.006s] (158/313) memdiver-integration-tests::navigation c_string_prefix_at_a_mapping_boundary
++        PASS [   0.005s] (159/313) memdiver-integration-tests::navigation pointer_chain_overflow_is_reported
++        PASS [   0.005s] (160/313) memdiver-integration-tests::navigation long_strings_span_read_chunks
++        PASS [   0.006s] (161/313) memdiver-integration-tests::navigation detects_pointer_width_and_resolves_chains
++        PASS [   0.008s] (162/313) memdiver-integration-tests::memory_trait the_same_dyn_code_runs_against_process_and_buffer_memory
++        PASS [   0.009s] (163/313) memdiver-integration-tests::navigation reads_bounded_c_strings
++        PASS [   0.007s] (164/313) memdiver-integration-tests::process_selection read_only_open_still_exposes_identity
++        PASS [   0.005s] (165/313) memdiver-integration-tests::queries regions_cover_the_fixture_buffer_and_are_sorted
++        PASS [   0.010s] (166/313) memdiver-integration-tests::navigation reads_32_bit_pointers_on_any_host
++        PASS [   0.016s] (167/313) memdiver-integration-tests::lifecycle an_exited_fixture_is_not_alive_and_wait_reports_exit
++        PASS [   0.007s] (168/313) memdiver-integration-tests::queries changing_protection_is_unsupported_on_linux
++        PASS [   0.008s] (169/313) memdiver-integration-tests::process_selection read_only_handles_can_read_but_not_write_or_protect
++        PASS [   0.010s] (170/313) memdiver-integration-tests::navigation reads_bounded_utf16_strings
++        PASS [   0.006s] (171/313) memdiver-integration-tests::queries linux_special_mappings_are_private_and_paths_are_absolute
++        PASS [   0.023s] (172/313) memdiver-image tests::never_panics_on_truncated_input
++        PASS [   0.010s] (173/313) memdiver-integration-tests::queries modules_include_the_fixture_executable
++        PASS [   0.009s] (174/313) memdiver-integration-tests::read_write batch_errors_identify_the_failing_entry
++        PASS [   0.004s] (175/313) memdiver-integration-tests::read_write reports_allocation_failure_for_impossible_buffers
++        PASS [   0.011s] (176/313) memdiver-integration-tests::queries empty_protection_ranges_are_rejected
++        PASS [   0.010s] (177/313) memdiver-integration-tests::queries snapshot_maps_match_the_vectors
++        PASS [   0.005s] (178/313) memdiver-integration-tests::read_write reads_subranges_and_unaligned_typed_values
++        PASS [   0.004s] (179/313) memdiver-integration-tests::read_write reports_unmapped_reads_and_writes_with_context
++        PASS [   0.005s] (180/313) memdiver-integration-tests::read_write rejects_overflowing_ranges_without_an_os_call
++        PASS [   0.005s] (181/313) memdiver-integration-tests::read_write short_read_at_a_mapping_boundary_reports_partial
++        PASS [   0.006s] (182/313) memdiver-integration-tests::read_write typed_values_round_trip_through_the_target
++        PASS [   0.008s] (183/313) memdiver-integration-tests::read_write reads_entire_buffer_two_ways
++        PASS [   0.009s] (184/313) memdiver-integration-tests::read_write batch_reads_and_writes_work_in_order
++        PASS [   0.004s] (185/313) memdiver-integration-tests::scanning public_slice_scanning_supports_compact_patterns_and_unique_resolution
++        PASS [   0.011s] (186/313) memdiver-integration-tests::read_write read_only_batch_writes_are_rejected
++        PASS [   0.010s] (187/313) memdiver-integration-tests::read_write works_concurrently_from_multiple_threads
++        PASS [   0.009s] (188/313) memdiver-integration-tests::read_write writes_are_visible_to_the_target_process
++        PASS [   0.009s] (189/313) memdiver-integration-tests::read_write zero_length_operations_do_not_touch_the_target
++        PASS [   0.023s] (190/313) memdiver-integration-tests::process_selection duplicate_process_names_are_reported_as_ambiguous
++        PASS [   0.004s] (191/313) memdiver-integration-tests::signature public_signature_builders_and_scans_work_without_a_process
++        PASS [   0.005s] (192/313) memdiver-integration-tests::system debug_privilege_is_unsupported_on_linux
++        PASS [   0.008s] (193/313) memdiver-integration-tests::scanning zero_sized_value_scan_is_rejected
++        PASS [   0.025s] (194/313) memdiver-integration-tests::process_selection unknown_process_name_is_reported
++        PASS [   0.006s] (195/313) memdiver-integration-tests::system device_backed_module_files_are_rejected_before_reading
++        PASS [   0.005s] (196/313) memdiver-integration-tests::write_code writes_code_to_the_fixture_heap
++        PASS [   0.015s] (197/313) memdiver-integration-tests::scanning module_at_reports_module_bounds
++        PASS [   0.006s] (198/313) memdiver-integration-tests::write_code rejects_overflowing_code_write_ranges_without_an_os_call
++        PASS [   0.018s] (199/313) memdiver-integration-tests::scanning find_pattern_enumerates_all_modules
++        PASS [   0.019s] (200/313) memdiver-integration-tests::scanning finds_pattern_across_adjacent_readable_mappings
++        PASS [   0.012s] (201/313) memdiver-integration-tests::write_code read_only_handles_reject_non_empty_code_writes
++        PASS [   0.003s] (202/313) memdiver-local local::tests::local_address_fits_checks_the_host_pointer_width
++        PASS [   0.005s] (203/313) memdiver-local local::tests::direct_mode_agrees_with_a_current_process_read
++        PASS [   0.005s] (204/313) memdiver-integration-tests::bin/memdiver-fixture tests::hex_encodes_lowercase
++        PASS [   0.014s] (205/313) memdiver-integration-tests::system exec_invalidates_the_pinned_memory_descriptor
++        PASS [   0.005s] (206/313) memdiver-local local::tests::guarded_mode_is_explicitly_unavailable
++        PASS [   0.010s] (207/313) memdiver-integration-tests::write_code zero_length_code_writes_are_no_ops
++        PASS [   0.021s] (208/313) memdiver-integration-tests::scanning wildcard_and_nibble_masks_match
++        PASS [   0.012s] (209/313) memdiver-integration-tests::write_code writes_existing_bytes_to_read_only_executable_code_on_linux
++        PASS [   0.037s] (210/313) memdiver-integration-tests::process_selection process_list_reports_the_fixture
++        PASS [   0.022s] (211/313) memdiver-integration-tests::scanning result_limit_is_enforced
++        PASS [   0.003s] (212/313) memdiver-local local::tests::mapping_boundary_yields_a_partial_read
++        PASS [   0.027s] (213/313) memdiver-integration-tests::scanning alignment_and_result_limit_are_applied
++        PASS [   0.006s] (214/313) memdiver-local local::tests::local_backends_report_the_current_process
++        PASS [   0.010s] (215/313) memdiver-integration-tests::bin/memdiver-fixture tests::pattern_is_deterministic_and_wraps
++        PASS [   0.004s] (216/313) memdiver-local local::tests::unmapped_reads_fail_and_queries_report_no_region
++        PASS [   0.006s] (217/313) memdiver-local local::tests::scoped_code_write_restores_the_original_protection
++        PASS [   0.005s] (218/313) memdiver-local local::tests::snapshot_reads_map_local_errors_to_faults
++        PASS [   0.006s] (219/313) memdiver-local local::tests::process_self_reads_and_writes_local_storage
++        PASS [   0.004s] (220/313) memdiver-local local::tests::zero_length_writes_and_code_writes_are_no_ops
++        PASS [   0.005s] (221/313) memdiver-local local::tests::unbound_direct_reads_are_refused
++        PASS [   0.006s] (222/313) memdiver-local local::tests::wrong_thread_reads_are_refused
++        PASS [   0.007s] (223/313) memdiver-local local::tests::session_batches_reads_and_refuses_reentry
++        PASS [   0.003s] (224/313) memdiver-local platform::tests::maps_lines_parse_paths_kinds_and_padding
++        PASS [   0.007s] (225/313) memdiver-local local::tests::zero_length_reads_are_no_ops_in_every_mode
++        PASS [   0.004s] (226/313) memdiver-local platform::tests::volatile_copy_handles_aligned_and_unaligned_sources
++        PASS [   0.003s] (227/313) memdiver-local raw::tests::raw_accessors_work_on_unaligned_storage
++        PASS [   0.010s] (228/313) memdiver-local local::tests::process_self_memory_serves_concurrent_readers_and_writers
++        PASS [   0.004s] (229/313) memdiver-local region_cache::tests::a_grown_region_answers_without_a_requery
++        PASS [   0.006s] (230/313) memdiver-local platform::tests::composite_errors_keep_both_failures_and_the_count
++        PASS [   0.008s] (231/313) memdiver-local platform::tests::restore_only_failure_reports_the_written_length
++        PASS [   0.005s] (232/313) memdiver-local region_cache::tests::adapter_copies_and_maps_faults
++        PASS [   0.005s] (233/313) memdiver-local region_cache::tests::adapter_distinguishes_backend_failures
++        PASS [   0.003s] (234/313) memdiver-local region_cache::tests::empty_lasting_bounds_keep_nothing
++        PASS [   0.004s] (235/313) memdiver-local region_cache::tests::core_regions_can_be_constructed
++        PASS [   0.050s] (236/313) memdiver-integration-tests::process_selection lists_processes_and_opens_the_current_process_by_name
++        PASS [   0.008s] (237/313) memdiver-local region_cache::tests::a_query_without_an_answer_is_a_refusal
++        PASS [   0.009s] (238/313) memdiver-local platform::tests::zero_length_code_write_is_a_no_op
++        PASS [   0.010s] (239/313) memdiver-local platform::tests::write_failure_without_restore_problem_is_unchanged
++        PASS [   0.006s] (240/313) memdiver-local region_cache::tests::bad_answers_are_refused_and_not_remembered
++        PASS [   0.008s] (241/313) memdiver-local region_cache::tests::a_spanning_block_queries_only_past_the_lasting_part
++        PASS [   0.006s] (242/313) memdiver-local region_cache::tests::empty_ranges_are_covered_without_a_query
++        PASS [   0.003s] (243/313) memdiver-local region_cache::tests::frame_stamp_follows_context_static
++        PASS [   0.007s] (244/313) memdiver-local region_cache::tests::covers_refuses_overflowing_ranges_and_queries_nothing
++        PASS [   0.004s] (245/313) memdiver-local region_cache::tests::frame_stamp_refuses_unmapped_contexts
++        PASS [   0.039s] (246/313) memdiver-integration-tests::scanning region_scans_find_heap_patterns_that_module_scans_do_not
++        PASS [   0.008s] (247/313) memdiver-local region_cache::tests::cache_asks_once_per_region_and_spans_adjacent_ranges
++        PASS [   0.003s] (248/313) memdiver-local region_cache::tests::one_past_a_region_is_refused_and_requeried_after_clear
++        PASS [   0.005s] (249/313) memdiver-local region_cache::tests::full_cache_starts_over
++        PASS [   0.005s] (250/313) memdiver-local region_cache::tests::fields_decode_little_endian_and_reject_short_blocks
++        PASS [   0.004s] (251/313) memdiver-local region_cache::tests::lasting_bounds_reject_regions_that_cross_them
++        PASS [   0.005s] (252/313) memdiver-local region_cache::tests::grown_region_replaces_covered_ranges
++        PASS [   0.041s] (253/313) memdiver-integration-tests::scanning finds_typed_values_in_memory_and_modules
++        PASS [   0.006s] (254/313) memdiver-local region_cache::tests::lasting_answers_survive_clear
++        PASS [   0.007s] (255/313) memdiver-local::puffin_scopes scopes_are_recorded_only_while_puffin_is_on
++        PASS [   0.104s] (256/313) memdiver-core pattern::tests::large_mostly_wildcard_search_uses_the_linear_anchor_path
++        PASS [   0.106s] (257/313) memdiver-core pattern::tests::accepts_the_exact_pattern_limit
++        PASS [   0.105s] (258/313) memdiver-core pattern::tests::rejects_oversized_patterns
++        PASS [   0.078s] (259/313) memdiver-integration-tests::discovery discovery_finds_the_fixture_and_verifies_the_open
++        PASS [   0.004s] (260/313) memdiver-sys linux::tests::a_second_hinted_local_claim_is_refused_not_moved
++        PASS [   0.003s] (261/313) memdiver-sys linux::tests::builds_target_relative_paths_and_rejects_escapes
++        PASS [   0.054s] (262/313) memdiver-integration-tests::system resolves_libc_exports
++        PASS [   0.004s] (263/313) memdiver-sys linux::tests::classifies_io_errors
++        PASS [   0.004s] (264/313) memdiver-sys linux::tests::modules_do_not_merge_distinct_files_with_one_path
++        PASS [   0.003s] (265/313) memdiver-sys linux::tests::modules_merge_executable_mappings_only
++        PASS [   0.003s] (266/313) memdiver-sys linux::tests::modules_keep_discontiguous_mappings
++        PASS [   0.004s] (267/313) memdiver-sys linux::tests::modules_ignore_anonymous_executable_mappings
++        PASS [   0.003s] (268/313) memdiver-sys linux::tests::parses_paths_with_spaces_and_deleted_suffix
++        PASS [   0.003s] (269/313) memdiver-sys linux::tests::parse_maps_sorts_and_numbers_lines
++        PASS [   0.003s] (270/313) memdiver-sys linux::tests::parses_pathname_column_padding
++        PASS [   0.003s] (271/313) memdiver-sys linux::tests::parses_shared_and_write_only_permissions
++        PASS [   0.003s] (272/313) memdiver-sys linux::tests::parses_regular_maps_entry
++        PASS [   0.003s] (273/313) memdiver-sys linux::tests::parses_stat_and_start_time
++        PASS [   0.003s] (274/313) memdiver-sys linux::tests::parses_zombie_state
++        PASS [   0.003s] (275/313) memdiver-sys linux::tests::parses_stat_with_comm_containing_spaces_and_parentheses
++        PASS [   0.003s] (276/313) memdiver-sys linux::tests::path_free_parse_omits_paths_but_keeps_kind
++        PASS [   0.110s] (277/313) memdiver-core wine::tests::discovers_a_process_named_like_the_game
++        PASS [   0.003s] (278/313) memdiver-sys linux::tests::poll_timeout_rounds_up_and_caps
++        PASS [   0.003s] (279/313) memdiver-sys linux::tests::polling_fallback_respects_timeout
++        PASS [   0.003s] (280/313) memdiver-sys linux::tests::preserves_non_utf8_mapping_paths
++        PASS [   0.008s] (281/313) memdiver-sys linux::tests::poll_helper_wakes_and_times_out
++        PASS [   0.003s] (282/313) memdiver-sys linux::tests::process_info_reports_identity
++        PASS [   0.003s] (283/313) memdiver-sys linux::tests::rejects_malformed_maps_lines
++        PASS [   0.002s] (284/313) memdiver-sys linux::tests::rejects_malformed_stat
++        PASS [   0.002s] (285/313) memdiver-sys linux::tests::rejects_procfs_offsets_beyond_i64
++        PASS [   0.002s] (286/313) memdiver-sys linux::tests::special_mappings_have_no_path
++        PASS [   0.003s] (287/313) memdiver-sys linux::tests::start_time_mismatch_is_reported_as_exited
++        PASS [   0.002s] (288/313) memdiver-sys tests::bounded_file_read_enforces_regular_file_and_size
++        PASS [   0.002s] (289/313) memdiver-sys tests::error_display_is_the_platform_message
++        PASS [   0.002s] (290/313) memdiver-sys tests::protection_flags_are_queryable
++        PASS [   0.003s] (291/313) memdiver-sys tests::partial_transfer_count_is_available
++        PASS [   0.002s] (292/313) memdiver-sys tests::protection_supports_set_operations
++        PASS [   0.112s] (293/313) memdiver-integration-tests::system wait_reports_timeout_then_exit
++        PASS [   0.063s] (294/313) memdiver-sys linux::tests::polling_fallback_observes_exit
++        PASS [   0.168s] (295/313) memdiver-integration-tests::profiling every_layer_records_scopes_only_while_puffin_is_on
++        PASS [   0.139s] (296/313) memdiver-local::bench/local_reads read/direct_session/4096
++        PASS [   0.146s] (297/313) memdiver-local::bench/local_reads read/direct_session/8
++        PASS [   0.161s] (298/313) memdiver-local::bench/local_reads read/direct_lasting/64
++        PASS [   0.166s] (299/313) memdiver-local::bench/local_reads read/direct_warm/8
++        PASS [   0.179s] (300/313) memdiver-local::bench/local_reads read/direct_session/64
++        PASS [   0.188s] (301/313) memdiver-local::bench/local_reads read/process_self/4096
++        PASS [   0.188s] (302/313) memdiver-local::bench/local_reads read/process_self/64
++        PASS [   0.197s] (303/313) memdiver-local::bench/local_reads region/regions
++        PASS [   0.202s] (304/313) memdiver-local::bench/local_reads read/direct_warm/4096
++        PASS [   0.210s] (305/313) memdiver-local::bench/local_reads read/direct_cold/64
++        PASS [   0.215s] (306/313) memdiver-local::bench/local_reads read/process_self/8
++        PASS [   0.227s] (307/313) memdiver-local::bench/local_reads read/direct_warm/64
++        PASS [   0.237s] (308/313) memdiver-local::bench/local_reads snapshot/read_u32
++        PASS [   0.240s] (309/313) memdiver-local::bench/local_reads region/query
++        PASS [   0.236s] (310/313) memdiver-local::bench/local_reads write/process_self_8
++        PASS [   0.252s] (311/313) memdiver-local::bench/local_reads snapshot/walk_256_u32
++        PASS [   0.266s] (312/313) memdiver-local::bench/local_reads snapshot/read_u64
++        PASS [   0.260s] (313/313) memdiver-local::bench/local_reads write/write_code_8
++────────────
++     Summary [   0.371s] 313 tests run: 313 passed, 0 skipped
++cargo test --workspace --doc --all-features
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
++   Doc-tests memdiver
++
++running 1 test
++test crates/memdiver/src/lib.rs - (line 13) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++all doctests ran in 0.16s; merged doctests compilation took 0.16s
++   Doc-tests memdiver_core
++
++running 1 test
++test crates/memdiver-core/src/lib.rs - (line 51) ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++
++running 1 test
++test crates/memdiver-core/src/process.rs - process::Process::read_value (line 626) - compile fail ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
++
++all doctests ran in 0.15s; merged doctests compilation took 0.12s
++   Doc-tests memdiver_image
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_local
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++   Doc-tests memdiver_sys
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
++RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
++   Generated <repo>/target/doc/memdiver/index.html and 5 other files
++cargo check --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
++cargo check --workspace --all-targets --all-features --target i686-pc-windows-gnu
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
++cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
++cargo clippy --workspace --all-targets --all-features --target i686-pc-windows-gnu -- -D warnings
++    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
++exit=0
+diff --git a/reports/md-review-budget/round-1.md b/reports/md-review-budget/round-1.md
+new file mode 100644
+index 0000000..545d247
+--- /dev/null
++++ b/reports/md-review-budget/round-1.md
+@@ -0,0 +1,19 @@
++# Round 1 of 5 (snapshot sha256 fccd3bc0d0aab1a73bceb008763c3edbb0083d4acf5175b5eb829ac71cb8a6a1)
++
++Reviewer output, verbatim.
++
++### Summary
++
++- **Contract and no degradation:** DL-007, `STATUS.md`, the gate skill, and both reviewer definitions agree on the five-review cap and per-dispatch notice. The reviewer additions are identical. The scoped re-review and owner-override instructions need fixes to preserve the blocking gate.
++- **Library quality and target safety:** I inspected the complete embedded diff and accounted for all seven listed paths in the tree. No Rust, tests, lints, CI, Justfile, scripts, or `AGENTS.md` changed. Nothing in the diff changes process, hook, or memory behavior.
++- **Test evidence:** The named recipes match the Justfile, but the recorded output does not substantiate all the claimed passes. Wine and hosted CI are explicitly not run; snapshot-check is deferred.
++- **Process:** The task ID and paths agree, `STATUS.md` records no moving run values, and DL-007 is a numbered list with one item per line. No publish or settings changes, secrets, or out-of-repo paths appear in the diff. The snapshot self-excludes; the review record is not yet present. I could not compute the SHA-256 or independently verify the live index or out-of-repo activity with read-only tools.
++
++### Findings
++
++- **MAJOR — `.agents/skills/extraction-review-gate/SKILL.md:46`; `.agents/skills/extraction-reviewer/SKILL.md:27`; `.agents/agents/extraction-reviewer.md:26` — Scoped re-review can miss an unresolved blocking finding.** The new instructions tell reviewers to verify the *listed fixes*, but do not require reconciling that list with all prior BLOCKERs and MAJORs. If a round-one MAJOR is omitted from the next dispatch and left unchanged in the diff, both prescribed checks can pass: the listed fixes are correct, and nothing else changed. This can change a real verdict. **Required fix:** Keep scoped re-reviews, but require every prior BLOCKER/MAJOR to be accounted for and verified closed before approval. Require reviewers to report any genuine blocking defect they encounter, even outside the fix list.
++- **MAJOR — `.agents/skills/extraction-review-gate/SKILL.md:25–28,49,58` — The fifth-round override contradicts the operative gate and record template.** The new rule permits an explicit owner override after round five, but the same skill still says never to commit with open BLOCKERs or MAJORs and supplies only a `Verdict: APPROVED` record. In a real override, following the template would misstate the review result; following the prohibition would prevent the authorized path. **Required fix:** Make the documented owner override the narrow exception to the prohibition, and specify an override record that preserves the actual `CHANGES_REQUIRED` verdict, the owner's authorization, the open findings, and separate attestations for the reviewed and committed snapshots.
++- **MAJOR — `reports/md-review-budget/verification.txt:10–17` — The claimed gate results lack supporting output.** The report says there is one log per command but neither links nor reproduces those logs. It quotes a nextest summary, but the doc-test results and both Windows passes are assertions only. It also does not record whether the literal `just ci` command required by `AGENTS.md:361` ran; the listed commands cover its constituent recipes but do not establish that invocation. This is a real evidence gap, not evidence that a command failed. **Required fix:** Retain or reproduce the relevant command output and exit statuses for the final tree, including `just ci`, and state explicitly what was not run.
++- **MINOR — `docs/extraction/DECISION_LOG.md:56` — The rollback instructions leave the cap partly in force.** Deleting the entry and the "Review budget" sections would leave the budget references in procedure steps 4–5, the record template, and `STATUS.md`. The residual-risk wording also implies that a missed defect necessarily ships, even if the owner declines an override. This does not affect a normal run, but it would affect a rollback. **Required fix:** Say to revert the budget change as a whole, and describe the risk as a defect that *may* ship undetected.
++
++VERDICT: CHANGES_REQUIRED
+diff --git a/reports/md-review-budget/round-2.md b/reports/md-review-budget/round-2.md
+new file mode 100644
+index 0000000..5a7ea41
+--- /dev/null
++++ b/reports/md-review-budget/round-2.md
+@@ -0,0 +1,14 @@
++# Round 2 of 5 (snapshot sha256 8ddf763eaf9815c03e612387feb00a031a8ca70ceb111779260f724753e5a0dc)
++
++Reviewer output, verbatim.
++
++**Summary — Review 2 of 5.** I inspected the complete snapshot and confirmed that every listed path exists. I could not recompute the SHA-256 or independently verify the Git index. The snapshot contains only review-process text and evidence; no code, tests, lints, CI, scripts, or `AGENTS.md` changes. I found no secrets or out-of-repo paths in the added content. The raw `just ci` log supports exit 0, 313 nextest passes, 3 doctest passes, and check/Clippy for both Windows targets. The round-1 evidence finding is closed; the prior-findings and override findings are only partly closed.
++
++**Findings**
++
++- **MAJOR — `.agents/skills/extraction-review-gate/SKILL.md:46` — Real defect.** The gate says an omitted earlier BLOCKER or MAJOR blocks approval, but gives the independent reviewer only the implementer's list. A fresh reviewer cannot detect an omitted finding from that list. Require scoped dispatches to include or link to the original findings and verdicts from every prior round, and require the reviewer to reconcile the list against them before approval.
++- **MAJOR — `.agents/skills/extraction-review-gate/SKILL.md:25,37,49–50` — Real defect.** The override text permits a committed diff that differs from the reviewed one, but the record template still attests equality and step 8 still requires `snapshot-check` against the reviewed snapshot. An override that adds the required decision-log entry after review 5 changes the diff and fails that check. Define a separate override procedure and attestation: retain the reviewed snapshot and verdict, bind owner authorization to the exact final diff, and verify the staged tree against a separately identified final snapshot without calling it approved. No script change is needed.
++- **MAJOR — `.claude/agents/extraction-reviewer.md:22`, `.omp/agents/extraction-reviewer.md:21`, `.kimi-code/agents/extraction-reviewer.md:23` — Real defect.** These three reviewer definitions omit the new budget instructions, including the rule that unverified earlier blockers prevent approval. The two updated definitions agree, but a dispatch through an alternate definition does not inherit that safeguard. Apply the same reviewer budget paragraph to all three copies.
++- **MAJOR — `reports/md-review-budget/verification.txt:10–16`; `AGENTS.md:361` — Real evidence gap.** The record documents only `just ci`. It ran the `check` dependency, but the unchanged checklist explicitly calls for both `just check` and `just ci` after the final edit. Run and retain the standalone `just check` as well as `just ci` on the corrected final tree.
++
++VERDICT: CHANGES_REQUIRED
+diff --git a/reports/md-review-budget/round-3.md b/reports/md-review-budget/round-3.md
+new file mode 100644
+index 0000000..e8a4c7b
+--- /dev/null
++++ b/reports/md-review-budget/round-3.md
+@@ -0,0 +1,15 @@
++# Round 3 of 5 (snapshot sha256 0bcc87acac3f7e7fd8d9f34a5072be24d42fcdd9065d59fa87df59b3194c129c)
++
++Reviewer output, verbatim.
++
++**Summary — Review 3 of 5.** I inspected the complete embedded diff and confirmed all 14 listed paths exist. The diff is limited to review-process documentation and evidence; it does not change library behavior, tests, lints, CI, scripts, the Justfile, or `AGENTS.md`. I could not recompute the snapshot SHA-256, inspect the live Git index, or verify activity outside the repository with read-only tools.
++
++I reconciled both prior round files. The prior-findings reconciliation, reviewer-definition parity, verification evidence, and rollback wording are fixed. Both gate logs show exit 0, 313 nextest passes, and 3 doctest passes; `just ci` also shows check and Clippy passing for both Windows targets. The owner-override finding remains open.
++
++**Findings**
++
++- **MAJOR — Real defect — `.agents/skills/extraction-review-gate/SKILL.md:37–38,46`.** The normal approval path requires saving *every* verdict as `reports/<task-id>/round-<n>.md`, but that file cannot exist in the snapshot the final reviewer approved. Staging it makes `snapshot-check` fail; committing without it violates the new rule. Re-snapshotting just repeats the problem with the next verdict and can exhaust the cap. **Required fix:** Stage standalone round files for earlier verdicts before the next dispatch. Preserve the final approving verdict verbatim in the review record, which the checker already excludes. Align DL-007 with that distinction.
++- **MAJOR — Real defect — `.agents/skills/extraction-review-gate/SKILL.md:37,49–51`; `scripts/review-snapshot.sh:18–25`.** The override procedure obtains authorization before generating the final hash that the authorization must identify. It also leaves the record path ambiguous: the standard `<task-id>.md` is included in the `-override` snapshot, so adding the final hash to that record changes the diff and fails the check. **Required fix:** Prepare the final candidate and generate its `-override` snapshot before seeking explicit authorization for that hash. Name `reports/reviews/<task-id>-override.md` as the excluded record, stage it after authorization, and verify the final staged diff and hash while retaining the original reviewed snapshot unchanged. This needs no script change.
++- **MAJOR — Real defect — `.agents/skills/extraction-review-gate/SKILL.md:12,49–51`; `AGENTS.md:359–362`.** The override sequence goes from editing the decision log to snapshot-check and commit without requiring the quality gates after that final edit. Snapshot-check proves diff equality, not that the final tree passed `just check` and `just ci`. The owner exception is to the review verdict, not to the quality gate. **Required fix:** Require both commands and retained evidence for the final override candidate before taking the snapshot submitted for authorization.
++
++VERDICT: CHANGES_REQUIRED
+diff --git a/reports/md-review-budget/round-4.md b/reports/md-review-budget/round-4.md
+new file mode 100644
+index 0000000..f167630
+--- /dev/null
++++ b/reports/md-review-budget/round-4.md
+@@ -0,0 +1,12 @@
++# Round 4 of 5 (snapshot sha256 da44c6d3c4eec499780a4f68b7e96406b39a549cd47e090b881e308b0ad52538)
++
++Reviewer output, verbatim.
++
++**Summary — Review 4 of 5.** I inspected the complete embedded diff and confirmed all 15 listed paths exist. I could not recompute the SHA-256 or verify the live Git index with read-only tools. The snapshot changes review procedure and evidence only, not library behavior, target safety, or quality checks. Both gate logs show exit 0, 313 nextest passes, and 3 doctest passes; `just ci` also shows check and Clippy passing for both Windows targets. I reconciled rounds 1–3: the final approval now belongs in the excluded review record, and removing the override procedure resolves its conflict with the blocking gate. Two process defects remain.
++
++**Findings**
++
++- **MAJOR — Real defect — `.agents/skills/extraction-review-gate/SKILL.md:17,28,47–49`; `.agents/agents/extraction-reviewer.md:26`; `docs/extraction/DECISION_LOG.md:55`.** A non-final `APPROVED` round has no defined place in the next dispatch. The gate still permits fixing a MINOR instead of waiving it; if that changes the reviewed diff, another review is required. The reviewer definitions require a verbatim file for every earlier round, but the gate only provides one for `CHANGES_REQUIRED`. This is a real workflow: `reports/reviews/md-p7-release-prep.md:6–11` records an approving round followed by a confirmation round. **Required fix:** Save and link every verdict that is followed by another review, including a superseded approval. Put only the approval used to commit in the final record. Align the gate skill, reviewer definitions, and DL-007.
++- **MAJOR — Real evidence gap — `.agents/skills/extraction-review-gate/SKILL.md:14–16,47`; `.agents/agents/extraction-reviewer.md:26`.** The scoped reviewer must confirm that nothing changed outside the listed fixes, but the gate replaces the previous snapshot and does not require providing a preserved copy. This dispatch supplied round 3’s findings and hash, not the snapshot itself. I could inspect the entire current diff, but neither a findings summary nor a hash establishes what changed between rounds. **Required fix:** Before replacing a snapshot, retain a read-only copy and give the next reviewer its path and hash alongside the fix list. For the final dispatch, supply the preserved round-4 snapshot and recover round 3’s snapshot so the omitted comparison can be checked.
++
++VERDICT: CHANGES_REQUIRED
+diff --git a/reports/md-review-budget/start-state.txt b/reports/md-review-budget/start-state.txt
+new file mode 100644
+index 0000000..28ae16f
+--- /dev/null
++++ b/reports/md-review-budget/start-state.txt
+@@ -0,0 +1,10 @@
++branch: main
++HEAD: 475b9b4a93176a06febbadc0e201e248b916529b
++origin/main: 475b9b4a93176a06febbadc0e201e248b916529b
++git status --short (before verification and snapshot):
++ M .agents/agents/extraction-reviewer.md
++ M .agents/skills/extraction-review-gate/SKILL.md
++ M .agents/skills/extraction-reviewer/SKILL.md
++ M STATUS.md
++ M docs/extraction/DECISION_LOG.md
++?? reports/md-review-budget/
+diff --git a/reports/md-review-budget/verification.txt b/reports/md-review-budget/verification.txt
+new file mode 100644
+index 0000000..df65df4
+--- /dev/null
++++ b/reports/md-review-budget/verification.txt
+@@ -0,0 +1,23 @@
++Task: md-review-budget. Host: Linux x86_64, rustc 1.100.1 stable.
++Change: cap every commit at 5 reviews and tell the reviewer the count and the cap (DL-007).
++Files: .agents/skills/extraction-review-gate/SKILL.md, .agents/skills/extraction-reviewer/SKILL.md, the four reviewer
++definitions (.agents, .claude, .omp, .kimi-code /agents/extraction-reviewer.md), docs/extraction/DECISION_LOG.md (DL-007),
++STATUS.md, reports/md-review-budget/. No Rust source, test, lint, CI, Justfile, script or AGENTS.md change.
++
++Starting state: reports/md-review-budget/start-state.txt (HEAD 475b9b4, equal to origin/main; the first five modified files
++of the final change were already in the worktree when it was captured; STATUS.md was edited afterwards to name this task).
++Reviewer output per round, verbatim: reports/md-review-budget/round-1.md, round-2.md, round-3.md, round-4.md.
++
++== Commands on the final tree (no file edited after these runs; raw output, host paths normalized to <repo> and ~) ==
++1. `just check` -> reports/md-review-budget/just-check.log, "exit=0" on its last line. It ran: cargo fmt --check; cargo
++   clippy --workspace --all-targets --all-features -D warnings; cargo nextest run (Summary line 323: "313 tests run: 313
++   passed, 0 skipped"); cargo test --workspace --doc --all-features (five Doc-tests suites, passed counts 1, 1, 1, 0, 0 =
++   3 doc tests); cargo doc with RUSTDOCFLAGS="-D warnings".
++2. `just ci` -> reports/md-review-budget/just-ci.log, "exit=0" on its last line. It ran the same `check` steps (nextest
++   Summary line 323: "313 tests run: 313 passed, 0 skipped"; same five doc-test suites) and then cargo check and cargo
++   clippy -D warnings for x86_64-pc-windows-gnu and i686-pc-windows-gnu.
++Builds were incremental (nothing in Rust changed), so cargo prints "Finished" quickly; the 313 tests did run.
++
++== Not run ==
++just wine-test (no Rust or runtime behaviour changed). CI on GitHub Actions. `just snapshot-check md-review-budget` runs
++at commit time, after the review record is staged.
+### END DIFF
