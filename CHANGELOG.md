@@ -7,12 +7,18 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### Breaking changes
 
 - `memdiver_image::PeError` is now `#[non_exhaustive]` and has two new
   variants, `BadRelocations` and `CannotRelocate`. A downstream `match` on it
   needs a wildcard arm. Later additions are then minor, as for the other
   error enums.
+- The MSRV is now 1.92 and `windows-sys` is 0.61 (see Changed). A dependent
+  that used a `windows-sys` 0.59 feature without declaring it, and got it only
+  through feature unification with this crate, must now declare it; for
+  example, i686 `CONTEXT`/`GetThreadContext` need `Win32_System_Kernel`.
 
 ### Changed
 
@@ -49,6 +55,20 @@ version is bumped for backwards-incompatible changes.
 - Criterion benchmarks for the `memdiver-local` read, query and write paths
   (`just bench-local-all` compares the instrumentation off, compiled in and
   recording).
+
+### Gate
+
+Run on the release tree:
+- `just ci`;
+- `just wine-test` (x86_64 and i686);
+- `cargo package --list` for the five publishable crates;
+- `cargo publish --workspace --dry-run`.
+
+Dependents: scratch copies of `memdiver-call` (with `memdiver-inject`) and
+`hookrys` were built against this checkout. Both pass `just ci` (hookrys's
+includes its Wine suite), and memdiver-call passes `just wine-test`, once
+they declare `Win32_System_Kernel`. Not run: native Windows and the GitHub
+Actions jobs.
 
 ## [0.4.0] - 2026-11-29
 

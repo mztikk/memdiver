@@ -1,0 +1,251 @@
+# review snapshot: md-release-0-5-0
+# base commit: 05f65d191ebb5fda2ee67ea931aad19160fcb6a4
+# branch: main
+
+## changed files (status)
+M	CHANGELOG.md
+M	Cargo.lock
+M	Cargo.toml
+M	README.md
+M	STATUS.md
+M	crates/memdiver-image/src/relocations.rs
+
+## binaries and lockfiles (sha256 of the staged blob)
+45516879c937672d867688dc2d1ed66537dae1702e3a37c900bae31512ce3f29  Cargo.lock  (lockfile)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-version = "0.4.0"
++version = "0.5.0"
+-memdiver-core = { path = "crates/memdiver-core", version = "0.4.0" }
+-memdiver-image = { path = "crates/memdiver-image", version = "0.4.0" }
+-memdiver-local = { path = "crates/memdiver-local", version = "0.4.0" }
+-memdiver-sys = { path = "crates/memdiver-sys", version = "0.4.0" }
+-memdiver = { path = "crates/memdiver", version = "0.4.0" }
++memdiver-core = { path = "crates/memdiver-core", version = "0.5.0" }
++memdiver-image = { path = "crates/memdiver-image", version = "0.5.0" }
++memdiver-local = { path = "crates/memdiver-local", version = "0.5.0" }
++memdiver-sys = { path = "crates/memdiver-sys", version = "0.5.0" }
++memdiver = { path = "crates/memdiver", version = "0.5.0" }
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8804c02..da45ac1 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,12 +7,18 @@ version is bumped for backwards-incompatible changes.
+ 
+ ## [Unreleased]
+ 
++## [0.5.0] - 2026-12-06
++
+ ### Breaking changes
+ 
+ - `memdiver_image::PeError` is now `#[non_exhaustive]` and has two new
+   variants, `BadRelocations` and `CannotRelocate`. A downstream `match` on it
+   needs a wildcard arm. Later additions are then minor, as for the other
+   error enums.
++- The MSRV is now 1.92 and `windows-sys` is 0.61 (see Changed). A dependent
++  that used a `windows-sys` 0.59 feature without declaring it, and got it only
++  through feature unification with this crate, must now declare it; for
++  example, i686 `CONTEXT`/`GetThreadContext` need `Win32_System_Kernel`.
+ 
+ ### Changed
+ 
+@@ -50,6 +56,20 @@ version is bumped for backwards-incompatible changes.
+   (`just bench-local-all` compares the instrumentation off, compiled in and
+   recording).
+ 
++### Gate
++
++Run on the release tree:
++- `just ci`;
++- `just wine-test` (x86_64 and i686);
++- `cargo package --list` for the five publishable crates;
++- `cargo publish --workspace --dry-run`.
++
++Dependents: scratch copies of `memdiver-call` (with `memdiver-inject`) and
++`hookrys` were built against this checkout. Both pass `just ci` (hookrys's
++includes its Wine suite), and memdiver-call passes `just wine-test`, once
++they declare `Win32_System_Kernel`. Not run: native Windows and the GitHub
++Actions jobs.
++
+ ## [0.4.0] - 2026-11-29
+ 
+ ### Breaking changes
+diff --git a/Cargo.lock b/Cargo.lock
+index 1fbbf98..a348b1e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -235,7 +235,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+ 
+ [[package]]
+ name = "memdiver"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "memdiver-core",
+  "memdiver-image",
+@@ -244,7 +244,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-core"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "bytemuck",
+  "goblin",
+@@ -257,7 +257,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-image"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "profiling",
+  "thiserror",
+@@ -265,7 +265,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-integration-tests"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "libc",
+  "memdiver",
+@@ -275,7 +275,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-local"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "bytemuck",
+  "criterion",
+@@ -287,7 +287,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-sys"
+-version = "0.4.0"
++version = "0.5.0"
+ dependencies = [
+  "bitflags",
+  "libc",
+diff --git a/Cargo.toml b/Cargo.toml
+index 39b11f9..a81b228 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ members = ["crates/*"]
+ resolver = "3"
+ 
+ [workspace.package]
+-version = "0.4.0"
++version = "0.5.0"
+ edition = "2024"
+ rust-version = "1.92"
+ authors = ["Nils Feierabend <mztikk@outlook.de>"]
+@@ -42,11 +42,11 @@ windows-sys = { version = "0.61", features = [
+     "Win32_System_Threading",
+ ] }
+ 
+-memdiver-core = { path = "crates/memdiver-core", version = "0.4.0" }
+-memdiver-image = { path = "crates/memdiver-image", version = "0.4.0" }
+-memdiver-local = { path = "crates/memdiver-local", version = "0.4.0" }
+-memdiver-sys = { path = "crates/memdiver-sys", version = "0.4.0" }
+-memdiver = { path = "crates/memdiver", version = "0.4.0" }
++memdiver-core = { path = "crates/memdiver-core", version = "0.5.0" }
++memdiver-image = { path = "crates/memdiver-image", version = "0.5.0" }
++memdiver-local = { path = "crates/memdiver-local", version = "0.5.0" }
++memdiver-sys = { path = "crates/memdiver-sys", version = "0.5.0" }
++memdiver = { path = "crates/memdiver", version = "0.5.0" }
+ 
+ [workspace.lints.rust]
+ missing_debug_implementations = "warn"
+diff --git a/README.md b/README.md
+index 6dee33e..9f6725a 100644
+--- a/README.md
++++ b/README.md
+@@ -119,26 +119,28 @@ The crates are published on crates.io:
+ 
+ ```toml
+ [dependencies]
+-memdiver = "0.3.0"
++memdiver = "0.5"
+ ```
+ 
+ The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
+-`memdiver-image` (safe PE parser), and `memdiver-sys` (operating-system
+-bindings). Use a `path` dependency when working inside the workspace.
++`memdiver-image` (safe PE parser), `memdiver-local` (in-process memory access)
++and `memdiver-sys` (operating-system bindings). Use a `path` dependency when
++working inside the workspace.
+ 
+-The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
+-low-level `memdiver-sys` bindings. Most users only need `memdiver`.
++The crate is a façade over `memdiver-core`, `memdiver-image` and
++`memdiver-local`; core and local use the low-level `memdiver-sys` bindings.
++Most users only need `memdiver`.
+ 
+ ### Optional profiling
+ 
+ The library crates can record [`profiling`](https://crates.io/crates/profiling)
+ scopes. Enable the `profile-with-puffin` feature on `memdiver` to turn it on
+ everywhere (the facade only forwards the feature; it has no scopes of its own),
+-or on one crate (it also enables the crates below it). The feature is not in a
+-published release yet, so until the next release use a path or git dependency:
++or on one crate (it also enables the crates below it). The feature ships from
++0.5.0:
+ 
+ ```toml
+-memdiver = { git = "https://github.com/mztikk/memdiver", features = ["profile-with-puffin"] }
++memdiver = { version = "0.5", features = ["profile-with-puffin"] }
+ # The application calls the `profiling`/puffin API itself, so it depends on
+ # `profiling` directly, with the same backend feature (1.0.18 or newer):
+ profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
+diff --git a/STATUS.md b/STATUS.md
+index 064238f..3241bea 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `1f230dc` (`docs: drop the evidence layer from the review gate (DL-008)`).
+-- Previous review task: `md-review-lean` (see `reports/reviews/md-review-lean.md`).
+-- Current task: `md-base-relocations` (post-P7, owner-requested for Shenlong): `memdiver-image` decodes base relocations and reads RVA ranges as the loader maps them at another base (DL-009). Breaking: `PeError` becomes non-exhaustive with two new variants; the 0.5.0 release and the dependent re-releases follow as separate commits.
++- Previous pushed commit: `05f65d1` (`feat(image): decode base relocations and read RVA ranges as the loader maps them`).
++- Previous review task: `md-base-relocations` (see `reports/reviews/md-base-relocations.md`).
++- Current task: `md-release-0-5-0` (DL-009): bump the workspace and all publishable crates to 0.5.0, cut the CHANGELOG section, and reword the `read_rva_relocated` overlap doc waived in md-base-relocations. Dependents were proven against this checkout in scratch copies. Publishing follows the approved, pushed commit.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+ - Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready, and the 0.5.0 cascade (DL-009) once each repository's gate and review pass. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/crates/memdiver-image/src/relocations.rs b/crates/memdiver-image/src/relocations.rs
+index eb6517e..e0bc58b 100644
+--- a/crates/memdiver-image/src/relocations.rs
++++ b/crates/memdiver-image/src/relocations.rs
+@@ -127,9 +127,9 @@ impl PeImage<'_> {
+     /// [`PeError::CannotRelocate`] when a PE32 image is asked for a base above
+     /// 4 GiB or the image's relocations were stripped, and
+     /// [`PeError::BadRelocations`] when the table is malformed (see
+-    /// [`PeImage::base_relocations`]), two relocated fields overlap where one
+-    /// of them reaches the range, or a relocated field in the range is not
+-    /// backed by the image bytes.
++    /// [`PeImage::base_relocations`]), two relocated fields overlap within
++    /// seven bytes of the range (the widest field less one), or a relocated
++    /// field in the range is not backed by the image bytes.
+     pub fn read_rva_relocated(&self, rva: u32, length: usize, load_base: u64) -> Result<Vec<u8>> {
+         profile_scope!("PeImage::read_rva_relocated");
+         let mut bytes = self.read_rva(rva, length)?.to_vec();
+### END DIFF

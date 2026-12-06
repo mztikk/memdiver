@@ -119,26 +119,28 @@ The crates are published on crates.io:
 
 ```toml
 [dependencies]
-memdiver = "0.3.0"
+memdiver = "0.5"
 ```
 
 The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
-`memdiver-image` (safe PE parser), and `memdiver-sys` (operating-system
-bindings). Use a `path` dependency when working inside the workspace.
+`memdiver-image` (safe PE parser), `memdiver-local` (in-process memory access)
+and `memdiver-sys` (operating-system bindings). Use a `path` dependency when
+working inside the workspace.
 
-The crate is a façade over `memdiver-core` and `memdiver-image`; core uses the
-low-level `memdiver-sys` bindings. Most users only need `memdiver`.
+The crate is a façade over `memdiver-core`, `memdiver-image` and
+`memdiver-local`; core and local use the low-level `memdiver-sys` bindings.
+Most users only need `memdiver`.
 
 ### Optional profiling
 
 The library crates can record [`profiling`](https://crates.io/crates/profiling)
 scopes. Enable the `profile-with-puffin` feature on `memdiver` to turn it on
 everywhere (the facade only forwards the feature; it has no scopes of its own),
-or on one crate (it also enables the crates below it). The feature is not in a
-published release yet, so until the next release use a path or git dependency:
+or on one crate (it also enables the crates below it). The feature ships from
+0.5.0:
 
 ```toml
-memdiver = { git = "https://github.com/mztikk/memdiver", features = ["profile-with-puffin"] }
+memdiver = { version = "0.5", features = ["profile-with-puffin"] }
 # The application calls the `profiling`/puffin API itself, so it depends on
 # `profiling` directly, with the same backend feature (1.0.18 or newer):
 profiling = { version = "1.0.18", features = ["profile-with-puffin"] }

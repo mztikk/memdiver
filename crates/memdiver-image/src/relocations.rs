@@ -127,9 +127,9 @@ impl PeImage<'_> {
     /// [`PeError::CannotRelocate`] when a PE32 image is asked for a base above
     /// 4 GiB or the image's relocations were stripped, and
     /// [`PeError::BadRelocations`] when the table is malformed (see
-    /// [`PeImage::base_relocations`]), two relocated fields overlap where one
-    /// of them reaches the range, or a relocated field in the range is not
-    /// backed by the image bytes.
+    /// [`PeImage::base_relocations`]), two relocated fields overlap within
+    /// seven bytes of the range (the widest field less one), or a relocated
+    /// field in the range is not backed by the image bytes.
     pub fn read_rva_relocated(&self, rva: u32, length: usize, load_base: u64) -> Result<Vec<u8>> {
         profile_scope!("PeImage::read_rva_relocated");
         let mut bytes = self.read_rva(rva, length)?.to_vec();
