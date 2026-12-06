@@ -265,6 +265,11 @@ fn parses_real_pe_executable_when_available() {
     for export in image.exports().unwrap() {
         assert!(!export.name.as_deref().unwrap_or_default().is_empty() || export.ordinal > 0);
     }
+    for relocation in image.base_relocations().unwrap() {
+        assert!(
+            relocation.rva as usize + relocation.kind.width() <= image.size_of_image() as usize
+        );
+    }
 }
 
 fn loaded_fixture(is_64: bool) -> Vec<u8> {
@@ -512,4 +517,429 @@ fn decoded_import_item_budget_rejects_repeated_thunks() {
         Err(PeError::BadImports { .. })
     ));
     assert_eq!(imports.len(), MAX_DECODED_IMPORTS);
+}
+
+/// Offset of the optional header in [`fixture`].
+const OPTIONAL: usize = 0x98;
+const RELOC_RAW: usize = 0xA00;
+const RELOC_RVA: u32 = 0x3000;
+const HIGHLOW: u16 = 3 << 12;
+const DIR64: u16 = 10 << 12;
+/// Absolute addresses written into the relocated fixture, as (RVA, offset of
+/// the target from the preferred base).
+const RELOCATED_FIELDS: [(usize, u64); 3] = [(0x1004, 0x2010), (0x10F0, 0x1000), (0x2100, 0x2080)];
+
+fn preferred_base(is_64: bool) -> u64 {
+    if is_64 { 0x1_4000_0000 } else { 0x0040_0000 }
+}
+
+fn file_offset(rva: usize) -> usize {
+    if rva < RDATA_RVA {
+        TEXT_RAW + (rva - 0x1000)
+    } else {
+        rdata_file(rva)
+    }
+}
+
+/// The relocation blocks of [`relocated_fixture`]: one per section, the second
+/// padded with an `ABSOLUTE` entry.
+fn fixture_blocks(is_64: bool) -> Vec<(u32, Vec<u16>)> {
+    let kind = if is_64 { DIR64 } else { HIGHLOW };
+    vec![
+        (0x1000, vec![kind | 0x004, kind | 0x0F0]),
+        (0x2000, vec![kind | 0x100, 0]),
+    ]
+}
+
+/// [`fixture`] plus a `.reloc` section at RVA 0x3000 holding `blocks`, and an
+/// absolute address in each of [`RELOCATED_FIELDS`].
+fn relocated_fixture(is_64: bool, blocks: &[(u32, Vec<u16>)]) -> Vec<u8> {
+    let mut data = fixture(is_64);
+    data.resize(RELOC_RAW + 0x200, 0);
+    let sections = OPTIONAL + if is_64 { 0xF0 } else { 0xE0 };
+    let reloc = sections + 80;
+    data[reloc..reloc + 8].copy_from_slice(b".reloc\0\0");
+    write_u32(&mut data, reloc + 8, 0x200);
+    write_u32(&mut data, reloc + 12, RELOC_RVA);
+    write_u32(&mut data, reloc + 16, 0x200);
+    write_u32(&mut data, reloc + 20, RELOC_RAW as u32);
+    write_u32(&mut data, reloc + 36, 0x4200_0040);
+    write_u16(&mut data, 0x84 + 2, 3);
+    write_u32(&mut data, OPTIONAL + 56, 0x4000);
+    let mut table = RELOC_RAW;
+    for (page, entries) in blocks {
+        write_u32(&mut data, table, *page);
+        write_u32(&mut data, table + 4, (8 + entries.len() * 2) as u32);
+        for (index, entry) in entries.iter().enumerate() {
+            write_u16(&mut data, table + 8 + index * 2, *entry);
+        }
+        table += 8 + entries.len() * 2;
+    }
+    set_relocation_directory(&mut data, is_64, RELOC_RVA, (table - RELOC_RAW) as u32);
+    for (rva, target) in RELOCATED_FIELDS {
+        let address = preferred_base(is_64) + target;
+        if is_64 {
+            write_u64(&mut data, file_offset(rva), address);
+        } else {
+            write_u32(&mut data, file_offset(rva), address as u32);
+        }
+    }
+    data
+}
+
+fn set_relocation_directory(data: &mut [u8], is_64: bool, rva: u32, size: u32) {
+    let directories = OPTIONAL + if is_64 { 112 } else { 96 };
+    write_u32(data, directories + 5 * 8, rva);
+    write_u32(data, directories + 5 * 8 + 4, size);
+}
+
+/// A loaded-layout copy of an image built by this module.
+fn loaded_copy(file: &[u8]) -> Vec<u8> {
+    let image = PeImage::parse(file).expect("file image");
+    let mut loaded = vec![0; image.size_of_image() as usize];
+    let headers = image.size_of_headers() as usize;
+    loaded[..headers].copy_from_slice(&file[..headers]);
+    for section in image.sections() {
+        let raw = section.pointer_to_raw_data as usize;
+        let size = section.size_of_raw_data as usize;
+        let rva = section.virtual_address as usize;
+        loaded[rva..rva + size].copy_from_slice(&file[raw..raw + size]);
+    }
+    loaded
+}
+
+fn relocation_error(result: Result<Vec<u8>>) -> String {
+    match result {
+        Err(PeError::BadRelocations { reason }) => reason,
+        other => panic!("expected a relocation error, got {other:?}"),
+    }
+}
+
+#[test]
+fn decodes_base_relocations_for_both_widths() {
+    for is_64 in [false, true] {
+        let data = relocated_fixture(is_64, &fixture_blocks(is_64));
+        let image = PeImage::parse(&data).expect("image");
+        let directory = image.base_relocation_directory().expect("directory");
+        assert_eq!((directory.rva, directory.size), (RELOC_RVA, 24));
+        let kind = if is_64 {
+            RelocationKind::Dir64
+        } else {
+            RelocationKind::HighLow
+        };
+        let expected: Vec<BaseRelocation> = RELOCATED_FIELDS
+            .iter()
+            .map(|&(rva, _)| BaseRelocation {
+                rva: rva as u32,
+                kind,
+            })
+            .collect();
+        assert_eq!(image.base_relocations().expect("relocations"), expected);
+        assert_eq!(kind.width(), if is_64 { 8 } else { 4 });
+    }
+}
+
+#[test]
+fn relocated_reads_reproduce_the_loader_at_any_base() {
+    for is_64 in [false, true] {
+        let file = relocated_fixture(is_64, &fixture_blocks(is_64));
+        let loaded = loaded_copy(&file);
+        let width = if is_64 { 8 } else { 4 };
+        let preferred = preferred_base(is_64);
+        for (bytes, layout) in [(&file, ImageLayout::File), (&loaded, ImageLayout::Loaded)] {
+            let image = PeImage::parse_with_layout(bytes, layout).expect("image");
+            let mut bases = vec![preferred + 0x0010_0000, preferred - 0x0001_0000];
+            if is_64 {
+                // A difference that changes the high 32 bits of a DIR64 field.
+                bases.push(0x7ff7_8b3e_0000);
+            }
+            for load_base in bases {
+                for (start, length) in [(0x1000_u32, 0x200_usize), (0x2000, 0x400)] {
+                    let original = image.read_rva(start, length).expect("original");
+                    let relocated = image
+                        .read_rva_relocated(start, length, load_base)
+                        .expect("relocated");
+                    let mut expected = original.to_vec();
+                    for (rva, target) in RELOCATED_FIELDS {
+                        let Some(at) = rva.checked_sub(start as usize).filter(|at| *at < length)
+                        else {
+                            continue;
+                        };
+                        let address = (load_base + target).to_le_bytes();
+                        expected[at..at + width].copy_from_slice(&address[..width]);
+                    }
+                    assert_eq!(
+                        relocated, expected,
+                        "{layout:?} 0x{start:x} at 0x{load_base:x}"
+                    );
+                    assert_ne!(relocated, original);
+                }
+            }
+            // At the preferred base nothing changes.
+            assert_eq!(
+                image
+                    .read_rva_relocated(0x1000, 0x200, preferred)
+                    .expect("preferred"),
+                image.read_rva(0x1000, 0x200).expect("original")
+            );
+        }
+    }
+}
+
+#[test]
+fn a_range_receives_only_its_share_of_a_straddling_field() {
+    let file = relocated_fixture(false, &fixture_blocks(false));
+    let image = PeImage::parse(&file).expect("image");
+    let patched = (0x0050_0000_u32 + 0x2010).to_le_bytes();
+    // The field at 0x1004 covers 0x1004..0x1008.
+    let tail = image
+        .read_rva_relocated(0x1006, 4, 0x0050_0000)
+        .expect("tail");
+    assert_eq!(tail[..2], patched[2..]);
+    assert_eq!(tail[2..], *image.read_rva(0x1008, 2).expect("after"));
+    assert_ne!(tail, *image.read_rva(0x1006, 4).expect("file"));
+    // Five bytes reach 0x1006, the first byte the base difference changes.
+    let head = image
+        .read_rva_relocated(0x1002, 5, 0x0050_0000)
+        .expect("head");
+    assert_eq!(head[..2], *image.read_rva(0x1002, 2).expect("before"));
+    assert_eq!(head[2..], patched[..3]);
+    assert_ne!(head, *image.read_rva(0x1002, 5).expect("file"));
+    // A range that ends where a field starts, or starts where one ends, is unchanged.
+    assert_eq!(
+        image
+            .read_rva_relocated(0x1000, 4, 0x0050_0000)
+            .expect("before"),
+        image.read_rva(0x1000, 4).expect("original")
+    );
+    assert_eq!(
+        image
+            .read_rva_relocated(0x1008, 4, 0x0050_0000)
+            .expect("after"),
+        image.read_rva(0x1008, 4).expect("original")
+    );
+    assert!(
+        image
+            .read_rva_relocated(0x1008, 0, 0x0050_0000)
+            .expect("empty")
+            .is_empty()
+    );
+}
+
+#[test]
+fn images_without_relocations_move_only_when_not_stripped() {
+    let data = fixture(false);
+    let image = PeImage::parse(&data).expect("image");
+    assert_eq!(image.base_relocation_directory(), None);
+    assert!(image.base_relocations().expect("none").is_empty());
+    assert_eq!(
+        image
+            .read_rva_relocated(0x2000, 16, 0x0050_0000)
+            .expect("unchanged"),
+        image.read_rva(0x2000, 16).expect("original")
+    );
+
+    for is_64 in [false, true] {
+        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
+        write_u16(&mut data, 0x84 + 18, 0x23); // IMAGE_FILE_RELOCS_STRIPPED
+        let image = PeImage::parse(&data).expect("image");
+        let preferred = preferred_base(is_64);
+        assert!(matches!(
+            image.read_rva_relocated(0x1000, 16, preferred + 0x10_0000),
+            Err(PeError::CannotRelocate { load_base, .. }) if load_base == preferred + 0x10_0000
+        ));
+        assert_eq!(
+            image
+                .read_rva_relocated(0x1000, 16, preferred)
+                .expect("preferred"),
+            image.read_rva(0x1000, 16).expect("original")
+        );
+    }
+
+    let data = relocated_fixture(false, &fixture_blocks(false));
+    let image = PeImage::parse(&data).expect("image");
+    let error = image
+        .read_rva_relocated(0x1000, 16, 0x1_0000_0000)
+        .expect_err("PE32 base above 4 GiB");
+    assert!(matches!(
+        error,
+        PeError::CannotRelocate {
+            load_base: 0x1_0000_0000,
+            ..
+        }
+    ));
+    assert!(error.to_string().contains("0x100000000"), "{error}");
+}
+
+#[test]
+fn malformed_relocation_tables_fail_closed() {
+    let base = 0x0050_0000;
+    let read = |data: &[u8]| {
+        let image = PeImage::parse(data).expect("headers");
+        let listed = image.base_relocations();
+        let read = image.read_rva_relocated(0x1000, 0x10, base);
+        (listed, read)
+    };
+    let both_fail = |data: &[u8], needle: &str| {
+        let (listed, ranged) = read(data);
+        for (what, reason) in [
+            (
+                "list",
+                match listed {
+                    Err(PeError::BadRelocations { reason }) => reason,
+                    other => panic!("list: expected a relocation error, got {other:?}"),
+                },
+            ),
+            ("range", relocation_error(ranged)),
+        ] {
+            assert!(
+                reason.contains(needle),
+                "{what}: {reason:?} lacks {needle:?}"
+            );
+        }
+    };
+
+    // Block sizes: odd, below the header, past the table.
+    for (size, needle) in [
+        (13_u32, "declares size 13"),
+        (4, "declares size 4"),
+        (40, "declares size 40"),
+    ] {
+        let mut data = relocated_fixture(false, &fixture_blocks(false));
+        write_u32(&mut data, RELOC_RAW + 4, size);
+        both_fail(&data, needle);
+    }
+    // A table that ends inside a block header.
+    let mut data = relocated_fixture(false, &fixture_blocks(false));
+    set_relocation_directory(&mut data, false, RELOC_RVA, 28);
+    write_u32(&mut data, RELOC_RAW + 24, 0x5000);
+    both_fail(&data, "truncated block header");
+    // A table that is not file-backed.
+    let mut data = relocated_fixture(false, &fixture_blocks(false));
+    set_relocation_directory(&mut data, false, RELOC_RVA + 0x1F0, 0x20);
+    both_fail(&data, "table:");
+    // Types this parser does not apply.
+    both_fail(
+        &relocated_fixture(false, &[(0x1000, vec![(5 << 12) | 0x004, 0])]),
+        "unsupported relocation type 5 at RVA 0x1004",
+    );
+    both_fail(
+        &relocated_fixture(false, &[(0x1000, vec![DIR64 | 0x004, 0])]),
+        "DIR64 relocation at RVA 0x1004 in a PE32 image",
+    );
+    // A field past the image's end.
+    let data = relocated_fixture(
+        false,
+        &[
+            (0x1000, vec![HIGHLOW | 0x004, 0]),
+            (0x3000, vec![HIGHLOW | 0xFFE, 0]),
+        ],
+    );
+    let image = PeImage::parse(&data).expect("headers");
+    assert!(
+        matches!(image.base_relocations(), Err(PeError::BadRelocations { reason }) if reason.contains("0x3ffe lies outside the image"))
+    );
+
+    // Fields that overlap or repeat compound in the loader; both are refused
+    // where they meet the range.
+    for entries in [
+        vec![HIGHLOW | 0x004, HIGHLOW | 0x006],
+        vec![HIGHLOW | 0x004, HIGHLOW | 0x004],
+    ] {
+        let data = relocated_fixture(false, &[(0x1000, entries)]);
+        let image = PeImage::parse(&data).expect("headers");
+        assert_eq!(image.base_relocations().expect("listed").len(), 2);
+        assert!(relocation_error(image.read_rva_relocated(0x1000, 0x10, base)).contains("overlap"));
+        // A range that does not reach them is unaffected.
+        assert!(image.read_rva_relocated(0x1100, 0x10, base).is_ok());
+    }
+
+    // A field outside the range that overlaps one reaching into it changes
+    // that field's bytes in the loader, so it is refused too.
+    let data = relocated_fixture(false, &[(0x1000, vec![HIGHLOW | 0x001, HIGHLOW | 0x004])]);
+    let image = PeImage::parse(&data).expect("headers");
+    assert!(relocation_error(image.read_rva_relocated(0x1006, 4, base)).contains("overlap"));
+    assert!(relocation_error(image.read_rva_relocated(0x1000, 2, base)).contains("overlap"));
+    assert!(image.read_rva_relocated(0x100F, 4, base).is_ok());
+
+    // A relocated field that straddles the end of its section's file data.
+    let mut data = relocated_fixture(false, &[(0x1000, vec![HIGHLOW | 0x1FE, 0])]);
+    let text = OPTIONAL + 0xE0;
+    write_u32(&mut data, text + 8, 0x300);
+    let image = PeImage::parse(&data).expect("headers");
+    assert!(
+        relocation_error(image.read_rva_relocated(0x11FC, 4, base))
+            .contains("relocated field at RVA 0x11fe")
+    );
+}
+
+#[test]
+fn a_zero_sized_block_ends_the_table() {
+    for is_64 in [false, true] {
+        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
+        // Zero the second block's size: it and everything after it are padding.
+        write_u32(&mut data, RELOC_RAW + 12 + 4, 0);
+        write_u16(&mut data, RELOC_RAW + 12 + 8, 0xFFFF);
+        let image = PeImage::parse(&data).expect("image");
+        let listed = image.base_relocations().expect("relocations");
+        assert_eq!(
+            listed
+                .iter()
+                .map(|relocation| relocation.rva)
+                .collect::<Vec<_>>(),
+            [0x1004, 0x10F0]
+        );
+        let preferred = preferred_base(is_64);
+        assert_eq!(
+            image
+                .read_rva_relocated(0x2100, 4, preferred + 0x10_0000)
+                .expect("unrelocated"),
+            image.read_rva(0x2100, 4).expect("original")
+        );
+    }
+}
+
+#[test]
+fn decoded_relocation_budget_is_enforced() {
+    let mut relocations = Vec::new();
+    let relocation = BaseRelocation {
+        rva: 0x1000,
+        kind: RelocationKind::HighLow,
+    };
+    for _ in 0..relocations::MAX_DECODED_RELOCATIONS {
+        relocations::push_relocation(&mut relocations, relocation).expect("within budget");
+    }
+    assert!(matches!(
+        relocations::push_relocation(&mut relocations, relocation),
+        Err(PeError::BadRelocations { .. })
+    ));
+    assert_eq!(relocations.len(), relocations::MAX_DECODED_RELOCATIONS);
+}
+
+#[test]
+fn hostile_relocation_tables_never_panic() {
+    let mut state = 0x5EED_1234u32;
+    for case in 0..256 {
+        let is_64 = case % 2 == 0;
+        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
+        for _ in 0..6 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            // Mutate the table, the directory entry or the relocated fields.
+            let index = match state % 3 {
+                0 => RELOC_RAW + (state >> 8) as usize % 32,
+                1 => OPTIONAL + if is_64 { 112 } else { 96 } + 40 + (state >> 8) as usize % 8,
+                _ => TEXT_RAW + (state >> 8) as usize % 0x200,
+            };
+            data[index] = (state >> 24) as u8;
+        }
+        if let Ok(image) = PeImage::parse(&data) {
+            let _ = image.base_relocations();
+            for (start, length) in [(0x1000, 0x200), (0x2000, 0x400), (0x3000, 0x20)] {
+                let _ = image.read_rva_relocated(start, length, 0x0123_0000);
+                let _ = image.read_rva_relocated(start, length, u64::MAX);
+            }
+        }
+    }
 }

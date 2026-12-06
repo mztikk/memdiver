@@ -7,6 +7,13 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `memdiver_image::PeError` is now `#[non_exhaustive]` and has two new
+  variants, `BadRelocations` and `CannotRelocate`. A downstream `match` on it
+  needs a wildcard arm. Later additions are then minor, as for the other
+  error enums.
+
 ### Changed
 
 - MSRV raised from 1.85 to **1.92**, the minimum of puffin 0.20 (used by
@@ -19,6 +26,15 @@ version is bumped for backwards-incompatible changes.
 
 ### Added
 
+- Base relocations in `memdiver-image`: `PeImage::base_relocations` decodes
+  the relocation directory (`HIGHLOW`, and `DIR64` in PE32+ images; a zero-size
+  block ends the table, as for the Windows and Wine loaders), and
+  `PeImage::read_rva_relocated` returns an RVA range as the loader maps it at
+  another base, so offline bytes can be compared with a rebased live module.
+  Malformed tables, unsupported types, overlapping fields, a PE32 base above
+  4 GiB and stripped relocations are errors. Covered by unit tests and a
+  Windows integration test that compares every relocated field in the
+  fixture's read-only sections with the live, rebased module.
 - `profile-with-puffin` feature on every library crate (`memdiver`,
   `memdiver-core`, `memdiver-image`, `memdiver-local`, `memdiver-sys`; each
   enables the crates it depends on): records `profiling`/puffin scopes around

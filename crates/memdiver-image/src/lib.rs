@@ -11,8 +11,8 @@
 //!
 //! Header parsing is shared and performs no I/O. [`PeImage`] borrows the bytes
 //! it parses, so it works for both a file mapping and a copied memory region.
-//! Export and import directories are decoded lazily and never assume that the
-//! complete file is present.
+//! Export, import and base relocation directories are decoded lazily and never
+//! assume that the complete file is present.
 
 use crate::profile::profile_scope;
 use std::fmt;
@@ -20,6 +20,9 @@ use std::fmt;
 use thiserror::Error;
 
 mod profile;
+mod relocations;
+
+pub use relocations::{BaseRelocation, RelocationKind};
 
 /// Maximum number of sections accepted by the PE/COFF specification.
 pub const MAX_SECTIONS: usize = 96;
@@ -32,6 +35,7 @@ const MAX_THUNKS_PER_DESCRIPTOR: usize = 65_536;
 
 /// Errors returned while parsing an image.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PeError {
     /// The input is too small to contain the requested header.
     #[error("image is too small: need at least {needed} bytes, have {available}")]
@@ -88,6 +92,21 @@ pub enum PeError {
     BadImports {
         /// Description of the problem.
         reason: String,
+    },
+    /// The base relocation directory is malformed or uses a relocation type
+    /// this parser does not apply.
+    #[error("malformed base relocation directory: {reason}")]
+    BadRelocations {
+        /// Description of the problem.
+        reason: String,
+    },
+    /// The image cannot be mapped at the requested base.
+    #[error("image cannot be mapped at 0x{load_base:x}: {reason}")]
+    CannotRelocate {
+        /// The requested load base.
+        load_base: u64,
+        /// Why the image cannot be mapped there.
+        reason: &'static str,
     },
 }
 

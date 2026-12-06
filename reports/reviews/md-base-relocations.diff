@@ -1,0 +1,1074 @@
+# review snapshot: md-base-relocations
+# base commit: 1f230dca498bcb824e7c4c864f2dc61012103f32
+# branch: main
+
+## changed files (status)
+M	CHANGELOG.md
+M	README.md
+M	STATUS.md
+M	crates/memdiver-image/src/lib.rs
+A	crates/memdiver-image/src/relocations.rs
+M	crates/memdiver-image/src/tests.rs
+A	crates/memdiver-integration-tests/tests/relocations.rs
+M	docs/extraction/DECISION_LOG.md
+
+## binaries and lockfiles (sha256 of the staged blob)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
+(none)
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0cf88c3..8804c02 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,13 @@ version is bumped for backwards-incompatible changes.
+ 
+ ## [Unreleased]
+ 
++### Breaking changes
++
++- `memdiver_image::PeError` is now `#[non_exhaustive]` and has two new
++  variants, `BadRelocations` and `CannotRelocate`. A downstream `match` on it
++  needs a wildcard arm. Later additions are then minor, as for the other
++  error enums.
++
+ ### Changed
+ 
+ - MSRV raised from 1.85 to **1.92**, the minimum of puffin 0.20 (used by
+@@ -19,6 +26,15 @@ version is bumped for backwards-incompatible changes.
+ 
+ ### Added
+ 
++- Base relocations in `memdiver-image`: `PeImage::base_relocations` decodes
++  the relocation directory (`HIGHLOW`, and `DIR64` in PE32+ images; a zero-size
++  block ends the table, as for the Windows and Wine loaders), and
++  `PeImage::read_rva_relocated` returns an RVA range as the loader maps it at
++  another base, so offline bytes can be compared with a rebased live module.
++  Malformed tables, unsupported types, overlapping fields, a PE32 base above
++  4 GiB and stripped relocations are errors. Covered by unit tests and a
++  Windows integration test that compares every relocated field in the
++  fixture's read-only sections with the live, rebased module.
+ - `profile-with-puffin` feature on every library crate (`memdiver`,
+   `memdiver-core`, `memdiver-image`, `memdiver-local`, `memdiver-sys`; each
+   enables the crates it depends on): records `profiling`/puffin scopes around
+diff --git a/README.md b/README.md
+index 76edf9d..6dee33e 100644
+--- a/README.md
++++ b/README.md
+@@ -50,7 +50,7 @@ in CI).
+ | Bounded C strings and UTF-16LE strings | yes | yes |
+ | Wait for process exit | yes | yes |
+ | Enable SeDebugPrivilege (opt-in) | no | yes |
+-| PE32/PE32+ file and loaded-image headers, sections, imports and exports | yes | yes |
++| PE32/PE32+ file and loaded-image headers, sections, imports, exports and base relocations | yes | yes |
+ | Module exports (PE via `memdiver-image`, ELF via goblin) | yes | yes |
+ | Detect target exit | yes | yes |
+ | PID reuse cannot redirect access | yes | yes |
+@@ -148,7 +148,7 @@ profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
+ |---|---|
+ | `memdiver-sys` | One per operating-system operation: `ProcessHandle::{open_with, read, write, regions, regions_without_paths, modules, read_module_file}`, `processes`, `local_regions`. Zero-length transfers record nothing. Operations that leave a resource in a transient state (protection changes, raw allocations, frees run from `Drop`, the write inside a scoped code write) are deliberately not instrumented. `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken; `Process::protect` has no scope. |
+ | `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
+-| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports}`. |
++| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports, base_relocations, read_rva_relocated}`. |
+ | `memdiver-local` | `ProcessSelf::read`/`write`, `platform::query_region`, `platform::enumerate_regions`, `platform::write_code_current`, `DirectMemory::copy_checked`. |
+ 
+ The feature is off by default and the scopes then compile to nothing (the
+@@ -284,7 +284,7 @@ fn main() -> Result<(), memdiver::Error> {
+ | `memdiver::local::raw` | Unaligned typed and volatile accessors for established local addresses. |
+ | `CycleCheck` | Allocation-free Brent cycle detection for hot linked-node walks. |
+ | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
+-| `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
++| `memdiver::image::{PeImage, ImageLayout, BaseRelocation, RelocationKind}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports, exports and base relocations over file or loaded bytes; `read_rva_relocated` gives an RVA range as the loader maps it at another base. |
+ | `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
+ | `Process::resolve_signature_in_module[_of]` | Resolve a signature against a copied loaded PE module using its live base. |
+ | `Export` | A named module export and its live address. |
+diff --git a/STATUS.md b/STATUS.md
+index 60164bc..064238f 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `44d4244` (`docs: cap every commit at 5 reviews (DL-007)`).
+-- Previous review task: `md-review-budget` (see `reports/reviews/md-review-budget.md`).
+-- Current task: `md-review-lean` (post-P7, owner-requested): drop the written-evidence layer from the review gate and tell the reviewer to report only concrete defects (DL-008). Changes the review gate's process text and one `AGENTS.md` line (Wine/i686 results go in the commit body); no code, test or lint is touched.
++- Previous pushed commit: `1f230dc` (`docs: drop the evidence layer from the review gate (DL-008)`).
++- Previous review task: `md-review-lean` (see `reports/reviews/md-review-lean.md`).
++- Current task: `md-base-relocations` (post-P7, owner-requested for Shenlong): `memdiver-image` decodes base relocations and reads RVA ranges as the loader maps them at another base (DL-009). Breaking: `PeError` becomes non-exhaustive with two new variants; the 0.5.0 release and the dependent re-releases follow as separate commits.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready, and the 0.5.0 cascade (DL-009) once each repository's gate and review pass. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/crates/memdiver-image/src/lib.rs b/crates/memdiver-image/src/lib.rs
+index d57d8c8..1297596 100644
+--- a/crates/memdiver-image/src/lib.rs
++++ b/crates/memdiver-image/src/lib.rs
+@@ -11,8 +11,8 @@
+ //!
+ //! Header parsing is shared and performs no I/O. [`PeImage`] borrows the bytes
+ //! it parses, so it works for both a file mapping and a copied memory region.
+-//! Export and import directories are decoded lazily and never assume that the
+-//! complete file is present.
++//! Export, import and base relocation directories are decoded lazily and never
++//! assume that the complete file is present.
+ 
+ use crate::profile::profile_scope;
+ use std::fmt;
+@@ -20,6 +20,9 @@ use std::fmt;
+ use thiserror::Error;
+ 
+ mod profile;
++mod relocations;
++
++pub use relocations::{BaseRelocation, RelocationKind};
+ 
+ /// Maximum number of sections accepted by the PE/COFF specification.
+ pub const MAX_SECTIONS: usize = 96;
+@@ -32,6 +35,7 @@ const MAX_THUNKS_PER_DESCRIPTOR: usize = 65_536;
+ 
+ /// Errors returned while parsing an image.
+ #[derive(Debug, Error, Clone, PartialEq, Eq)]
++#[non_exhaustive]
+ pub enum PeError {
+     /// The input is too small to contain the requested header.
+     #[error("image is too small: need at least {needed} bytes, have {available}")]
+@@ -89,6 +93,21 @@ pub enum PeError {
+         /// Description of the problem.
+         reason: String,
+     },
++    /// The base relocation directory is malformed or uses a relocation type
++    /// this parser does not apply.
++    #[error("malformed base relocation directory: {reason}")]
++    BadRelocations {
++        /// Description of the problem.
++        reason: String,
++    },
++    /// The image cannot be mapped at the requested base.
++    #[error("image cannot be mapped at 0x{load_base:x}: {reason}")]
++    CannotRelocate {
++        /// The requested load base.
++        load_base: u64,
++        /// Why the image cannot be mapped there.
++        reason: &'static str,
++    },
+ }
+ 
+ /// Result alias for PE parsing.
+diff --git a/crates/memdiver-image/src/relocations.rs b/crates/memdiver-image/src/relocations.rs
+new file mode 100644
+index 0000000..eb6517e
+--- /dev/null
++++ b/crates/memdiver-image/src/relocations.rs
+@@ -0,0 +1,337 @@
++//! Base relocations.
++//!
++//! When the loader maps an image at a base other than its preferred one, it
++//! adds the difference to every field the base relocation directory names. This
++//! module decodes that directory and reproduces the loader's result for an RVA
++//! range, so offline bytes can be compared with a live module that was rebased.
++
++use crate::profile::profile_scope;
++use crate::{DataDirectory, PeError, PeImage, Result, read_u32};
++
++/// Index of the base relocation table among the data directories.
++const DIRECTORY: usize = 5;
++/// COFF `IMAGE_FILE_RELOCS_STRIPPED`: the image can only be mapped at its
++/// preferred base.
++const RELOCS_STRIPPED: u16 = 0x0001;
++/// Size of a block header (`VirtualAddress`, `SizeOfBlock`).
++const BLOCK_HEADER: usize = 8;
++/// A block's entries address one 4 KiB page through a 12-bit offset.
++const PAGE: u64 = 0x1000;
++/// The widest field a supported relocation patches.
++const MAX_FIELD: u64 = 8;
++/// `IMAGE_REL_BASED_ABSOLUTE`: padding, skipped by the loader.
++const TYPE_ABSOLUTE: u16 = 0;
++/// `IMAGE_REL_BASED_HIGHLOW`.
++const TYPE_HIGHLOW: u16 = 3;
++/// `IMAGE_REL_BASED_DIR64`.
++const TYPE_DIR64: u16 = 10;
++/// Maximum number of relocations [`PeImage::base_relocations`] decodes.
++pub(crate) const MAX_DECODED_RELOCATIONS: usize = 8 * 1024 * 1024;
++
++/// How the loader patches a relocated field.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++#[non_exhaustive]
++pub enum RelocationKind {
++    /// `IMAGE_REL_BASED_HIGHLOW`: the low 32 bits of the base difference are
++    /// added to a 32-bit field.
++    HighLow,
++    /// `IMAGE_REL_BASED_DIR64`: the base difference is added to a 64-bit
++    /// field. Valid only in PE32+ images.
++    Dir64,
++}
++
++impl RelocationKind {
++    /// Width of the patched field in bytes.
++    #[must_use]
++    pub const fn width(self) -> usize {
++        match self {
++            Self::HighLow => 4,
++            Self::Dir64 => 8,
++        }
++    }
++}
++
++/// One field the loader patches when it maps the image away from its preferred
++/// base.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub struct BaseRelocation {
++    /// RVA of the patched field.
++    pub rva: u32,
++    /// How the field is patched.
++    pub kind: RelocationKind,
++}
++
++/// One block of the relocation table: the page it addresses and its raw
++/// 16-bit entries.
++struct Block<'a> {
++    page: u32,
++    entries: &'a [u8],
++}
++
++impl PeImage<'_> {
++    /// The base relocation directory, when the image declares one.
++    #[must_use]
++    pub fn base_relocation_directory(&self) -> Option<DataDirectory> {
++        self.directory(DIRECTORY)
++            .filter(|directory| !directory.is_empty())
++    }
++
++    /// Decodes every base relocation, in table order.
++    ///
++    /// Padding entries (`IMAGE_REL_BASED_ABSOLUTE`) are skipped. A block whose
++    /// `SizeOfBlock` is zero ends the table, as it does for the Windows and
++    /// Wine loaders. An image without the directory has no relocations.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`PeError::BadRelocations`] when the table is not fully present,
++    /// a block header is truncated or declares an invalid size, a field lies
++    /// outside the image, an entry uses a type other than `HIGHLOW` or (in a
++    /// PE32+ image) `DIR64`, or more than the decoded budget of relocations
++    /// would be returned.
++    pub fn base_relocations(&self) -> Result<Vec<BaseRelocation>> {
++        profile_scope!("PeImage::base_relocations");
++        let Some(table) = self.relocation_table()? else {
++            return Ok(Vec::new());
++        };
++        let mut relocations = Vec::with_capacity((table.len() / 2).min(MAX_DECODED_RELOCATIONS));
++        let mut offset = 0;
++        while let Some(block) = next_block(table, &mut offset)? {
++            for entry in block.entries.as_chunks::<2>().0 {
++                if let Some(relocation) = self.decode(block.page, u16::from_le_bytes(*entry))? {
++                    push_relocation(&mut relocations, relocation)?;
++                }
++            }
++        }
++        Ok(relocations)
++    }
++
++    /// Reads `length` RVA-addressed bytes as the loader maps them when it
++    /// places the image at `load_base`.
++    ///
++    /// The range is read like [`PeImage::read_rva`], then every base
++    /// relocation whose field overlaps it is applied for the difference
++    /// between `load_base` and the preferred image base. A field that straddles
++    /// either end of the range contributes only its bytes inside the range.
++    /// The backing bytes are taken to be unrelocated, as an on-disk file is:
++    /// do not pass a loaded copy that the loader has already relocated.
++    ///
++    /// At the preferred base, or for an empty range, the bytes are returned
++    /// unchanged without reading the relocation table. Only the blocks that can
++    /// reach the range have their entries decoded; every block header is
++    /// still checked.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`PeError::OutOfBounds`] when the range itself cannot be read,
++    /// [`PeError::CannotRelocate`] when a PE32 image is asked for a base above
++    /// 4 GiB or the image's relocations were stripped, and
++    /// [`PeError::BadRelocations`] when the table is malformed (see
++    /// [`PeImage::base_relocations`]), two relocated fields overlap where one
++    /// of them reaches the range, or a relocated field in the range is not
++    /// backed by the image bytes.
++    pub fn read_rva_relocated(&self, rva: u32, length: usize, load_base: u64) -> Result<Vec<u8>> {
++        profile_scope!("PeImage::read_rva_relocated");
++        let mut bytes = self.read_rva(rva, length)?.to_vec();
++        let delta = self.base_delta(load_base)?;
++        if delta == 0 || length == 0 {
++            return Ok(bytes);
++        }
++        let Some(table) = self.relocation_table()? else {
++            return Ok(bytes);
++        };
++        let start = u64::from(rva);
++        let end = start + bytes.len() as u64;
++        // A field that reaches into the range starts at most `MAX_FIELD - 1`
++        // bytes before it, and any field overlapping that one starts at most
++        // `MAX_FIELD - 1` bytes after the range. Fields are collected over the
++        // widened span so such an overlap is seen, then applied only inside
++        // the range.
++        let reach_start = start.saturating_sub(MAX_FIELD - 1);
++        let reach_end = end + MAX_FIELD - 1;
++        let mut fields = Vec::new();
++        let mut offset = 0;
++        while let Some(block) = next_block(table, &mut offset)? {
++            let page = u64::from(block.page);
++            if page + PAGE + MAX_FIELD <= reach_start || page >= reach_end {
++                continue;
++            }
++            for entry in block.entries.as_chunks::<2>().0 {
++                let Some(relocation) = self.decode(block.page, u16::from_le_bytes(*entry))? else {
++                    continue;
++                };
++                let field = u64::from(relocation.rva);
++                if field + relocation.kind.width() as u64 > reach_start && field < reach_end {
++                    fields.push(relocation);
++                }
++            }
++        }
++        // The loader applies each entry in place, so two entries over the same
++        // bytes would compound. A table like that is malformed.
++        fields.sort_unstable_by_key(|relocation| relocation.rva);
++        for pair in fields.windows(2) {
++            if u64::from(pair[0].rva) + pair[0].kind.width() as u64 > u64::from(pair[1].rva) {
++                return Err(bad(format!(
++                    "relocated fields at RVA 0x{:x} and 0x{:x} overlap",
++                    pair[0].rva, pair[1].rva
++                )));
++            }
++        }
++        for relocation in fields {
++            let width = relocation.kind.width();
++            let field = u64::from(relocation.rva);
++            if field + width as u64 <= start || field >= end {
++                continue;
++            }
++            let current = self.read_rva(relocation.rva, width).map_err(|error| {
++                bad(format!(
++                    "relocated field at RVA 0x{:x}: {error}",
++                    relocation.rva
++                ))
++            })?;
++            let patched = apply(relocation.kind, current, delta);
++            for (index, byte) in patched[..width].iter().enumerate() {
++                let at = field + index as u64;
++                if (start..end).contains(&at) {
++                    bytes[(at - start) as usize] = *byte;
++                }
++            }
++        }
++        Ok(bytes)
++    }
++
++    /// The value the loader adds to each relocated field when it maps the image
++    /// at `load_base`; zero at the preferred base.
++    fn base_delta(&self, load_base: u64) -> Result<u64> {
++        if load_base == self.image_base {
++            return Ok(0);
++        }
++        if !self.is_64 && load_base > u64::from(u32::MAX) {
++            return Err(PeError::CannotRelocate {
++                load_base,
++                reason: "a PE32 image needs a 32-bit base",
++            });
++        }
++        if self.characteristics & RELOCS_STRIPPED != 0 {
++            return Err(PeError::CannotRelocate {
++                load_base,
++                reason: "its base relocations were stripped",
++            });
++        }
++        Ok(load_base.wrapping_sub(self.image_base))
++    }
++
++    /// The relocation table's bytes, when the image declares one.
++    fn relocation_table(&self) -> Result<Option<&[u8]>> {
++        let Some(directory) = self.base_relocation_directory() else {
++            return Ok(None);
++        };
++        let size = usize::try_from(directory.size)
++            .map_err(|_| bad(format!("table size {} does not fit", directory.size)))?;
++        self.read_rva(directory.rva, size)
++            .map(Some)
++            .map_err(|error| bad(format!("table: {error}")))
++    }
++
++    /// Decodes one table entry of the block at `page`; padding is `None`.
++    fn decode(&self, page: u32, entry: u16) -> Result<Option<BaseRelocation>> {
++        let kind = entry >> 12;
++        let rva = page
++            .checked_add(u32::from(entry & 0x0fff))
++            .ok_or_else(|| bad(format!("entry in the block at RVA 0x{page:x} overflows")))?;
++        let kind = match kind {
++            TYPE_ABSOLUTE => return Ok(None),
++            TYPE_HIGHLOW => RelocationKind::HighLow,
++            TYPE_DIR64 if self.is_64 => RelocationKind::Dir64,
++            TYPE_DIR64 => {
++                return Err(bad(format!(
++                    "DIR64 relocation at RVA 0x{rva:x} in a PE32 image"
++                )));
++            }
++            other => {
++                return Err(bad(format!(
++                    "unsupported relocation type {other} at RVA 0x{rva:x}"
++                )));
++            }
++        };
++        if u64::from(rva) + kind.width() as u64 > u64::from(self.size_of_image) {
++            return Err(bad(format!(
++                "relocated field at RVA 0x{rva:x} lies outside the image"
++            )));
++        }
++        Ok(Some(BaseRelocation { rva, kind }))
++    }
++}
++
++/// Returns the block at `*offset` and advances past it, or `None` at the end
++/// of the table or at a block whose `SizeOfBlock` is zero.
++fn next_block<'a>(table: &'a [u8], offset: &mut usize) -> Result<Option<Block<'a>>> {
++    let at = *offset;
++    if at >= table.len() {
++        return Ok(None);
++    }
++    if table.len() - at < BLOCK_HEADER {
++        return Err(bad(format!(
++            "truncated block header at table offset 0x{at:x}"
++        )));
++    }
++    let header = |field_offset: usize, field: &'static str| {
++        read_u32(table, at + field_offset, field).map_err(|error| bad(error.to_string()))
++    };
++    let page = header(0, "BaseRelocation.VirtualAddress")?;
++    let size = header(4, "BaseRelocation.SizeOfBlock")?;
++    if size == 0 {
++        *offset = table.len();
++        return Ok(None);
++    }
++    let size = usize::try_from(size).unwrap_or(usize::MAX);
++    if size < BLOCK_HEADER || size % 2 != 0 || size > table.len() - at {
++        return Err(bad(format!(
++            "block at table offset 0x{at:x} declares size {size}, which is not an even size \
++             between {BLOCK_HEADER} and the {} bytes left",
++            table.len() - at
++        )));
++    }
++    *offset = at + size;
++    Ok(Some(Block {
++        page,
++        entries: &table[at + BLOCK_HEADER..at + size],
++    }))
++}
++
++/// The field's bytes after the loader adds `delta`; only the first
++/// `kind.width()` bytes are meaningful.
++fn apply(kind: RelocationKind, current: &[u8], delta: u64) -> [u8; 8] {
++    let mut patched = [0_u8; 8];
++    match kind {
++        RelocationKind::HighLow => {
++            let mut field = [0_u8; 4];
++            field.copy_from_slice(&current[..4]);
++            let value = u32::from_le_bytes(field).wrapping_add(delta as u32);
++            patched[..4].copy_from_slice(&value.to_le_bytes());
++        }
++        RelocationKind::Dir64 => {
++            let mut field = [0_u8; 8];
++            field.copy_from_slice(&current[..8]);
++            patched = u64::from_le_bytes(field).wrapping_add(delta).to_le_bytes();
++        }
++    }
++    patched
++}
++
++pub(crate) fn push_relocation(
++    relocations: &mut Vec<BaseRelocation>,
++    relocation: BaseRelocation,
++) -> Result<()> {
++    if relocations.len() >= MAX_DECODED_RELOCATIONS {
++        return Err(bad(format!(
++            "decoded relocation budget of {MAX_DECODED_RELOCATIONS} entries exceeded"
++        )));
++    }
++    relocations.push(relocation);
++    Ok(())
++}
++
++fn bad(reason: String) -> PeError {
++    PeError::BadRelocations { reason }
++}
+diff --git a/crates/memdiver-image/src/tests.rs b/crates/memdiver-image/src/tests.rs
+index 6788e32..006e30c 100644
+--- a/crates/memdiver-image/src/tests.rs
++++ b/crates/memdiver-image/src/tests.rs
+@@ -265,6 +265,11 @@ fn parses_real_pe_executable_when_available() {
+     for export in image.exports().unwrap() {
+         assert!(!export.name.as_deref().unwrap_or_default().is_empty() || export.ordinal > 0);
+     }
++    for relocation in image.base_relocations().unwrap() {
++        assert!(
++            relocation.rva as usize + relocation.kind.width() <= image.size_of_image() as usize
++        );
++    }
+ }
+ 
+ fn loaded_fixture(is_64: bool) -> Vec<u8> {
+@@ -513,3 +518,428 @@ fn decoded_import_item_budget_rejects_repeated_thunks() {
+     ));
+     assert_eq!(imports.len(), MAX_DECODED_IMPORTS);
+ }
++
++/// Offset of the optional header in [`fixture`].
++const OPTIONAL: usize = 0x98;
++const RELOC_RAW: usize = 0xA00;
++const RELOC_RVA: u32 = 0x3000;
++const HIGHLOW: u16 = 3 << 12;
++const DIR64: u16 = 10 << 12;
++/// Absolute addresses written into the relocated fixture, as (RVA, offset of
++/// the target from the preferred base).
++const RELOCATED_FIELDS: [(usize, u64); 3] = [(0x1004, 0x2010), (0x10F0, 0x1000), (0x2100, 0x2080)];
++
++fn preferred_base(is_64: bool) -> u64 {
++    if is_64 { 0x1_4000_0000 } else { 0x0040_0000 }
++}
++
++fn file_offset(rva: usize) -> usize {
++    if rva < RDATA_RVA {
++        TEXT_RAW + (rva - 0x1000)
++    } else {
++        rdata_file(rva)
++    }
++}
++
++/// The relocation blocks of [`relocated_fixture`]: one per section, the second
++/// padded with an `ABSOLUTE` entry.
++fn fixture_blocks(is_64: bool) -> Vec<(u32, Vec<u16>)> {
++    let kind = if is_64 { DIR64 } else { HIGHLOW };
++    vec![
++        (0x1000, vec![kind | 0x004, kind | 0x0F0]),
++        (0x2000, vec![kind | 0x100, 0]),
++    ]
++}
++
++/// [`fixture`] plus a `.reloc` section at RVA 0x3000 holding `blocks`, and an
++/// absolute address in each of [`RELOCATED_FIELDS`].
++fn relocated_fixture(is_64: bool, blocks: &[(u32, Vec<u16>)]) -> Vec<u8> {
++    let mut data = fixture(is_64);
++    data.resize(RELOC_RAW + 0x200, 0);
++    let sections = OPTIONAL + if is_64 { 0xF0 } else { 0xE0 };
++    let reloc = sections + 80;
++    data[reloc..reloc + 8].copy_from_slice(b".reloc\0\0");
++    write_u32(&mut data, reloc + 8, 0x200);
++    write_u32(&mut data, reloc + 12, RELOC_RVA);
++    write_u32(&mut data, reloc + 16, 0x200);
++    write_u32(&mut data, reloc + 20, RELOC_RAW as u32);
++    write_u32(&mut data, reloc + 36, 0x4200_0040);
++    write_u16(&mut data, 0x84 + 2, 3);
++    write_u32(&mut data, OPTIONAL + 56, 0x4000);
++    let mut table = RELOC_RAW;
++    for (page, entries) in blocks {
++        write_u32(&mut data, table, *page);
++        write_u32(&mut data, table + 4, (8 + entries.len() * 2) as u32);
++        for (index, entry) in entries.iter().enumerate() {
++            write_u16(&mut data, table + 8 + index * 2, *entry);
++        }
++        table += 8 + entries.len() * 2;
++    }
++    set_relocation_directory(&mut data, is_64, RELOC_RVA, (table - RELOC_RAW) as u32);
++    for (rva, target) in RELOCATED_FIELDS {
++        let address = preferred_base(is_64) + target;
++        if is_64 {
++            write_u64(&mut data, file_offset(rva), address);
++        } else {
++            write_u32(&mut data, file_offset(rva), address as u32);
++        }
++    }
++    data
++}
++
++fn set_relocation_directory(data: &mut [u8], is_64: bool, rva: u32, size: u32) {
++    let directories = OPTIONAL + if is_64 { 112 } else { 96 };
++    write_u32(data, directories + 5 * 8, rva);
++    write_u32(data, directories + 5 * 8 + 4, size);
++}
++
++/// A loaded-layout copy of an image built by this module.
++fn loaded_copy(file: &[u8]) -> Vec<u8> {
++    let image = PeImage::parse(file).expect("file image");
++    let mut loaded = vec![0; image.size_of_image() as usize];
++    let headers = image.size_of_headers() as usize;
++    loaded[..headers].copy_from_slice(&file[..headers]);
++    for section in image.sections() {
++        let raw = section.pointer_to_raw_data as usize;
++        let size = section.size_of_raw_data as usize;
++        let rva = section.virtual_address as usize;
++        loaded[rva..rva + size].copy_from_slice(&file[raw..raw + size]);
++    }
++    loaded
++}
++
++fn relocation_error(result: Result<Vec<u8>>) -> String {
++    match result {
++        Err(PeError::BadRelocations { reason }) => reason,
++        other => panic!("expected a relocation error, got {other:?}"),
++    }
++}
++
++#[test]
++fn decodes_base_relocations_for_both_widths() {
++    for is_64 in [false, true] {
++        let data = relocated_fixture(is_64, &fixture_blocks(is_64));
++        let image = PeImage::parse(&data).expect("image");
++        let directory = image.base_relocation_directory().expect("directory");
++        assert_eq!((directory.rva, directory.size), (RELOC_RVA, 24));
++        let kind = if is_64 {
++            RelocationKind::Dir64
++        } else {
++            RelocationKind::HighLow
++        };
++        let expected: Vec<BaseRelocation> = RELOCATED_FIELDS
++            .iter()
++            .map(|&(rva, _)| BaseRelocation {
++                rva: rva as u32,
++                kind,
++            })
++            .collect();
++        assert_eq!(image.base_relocations().expect("relocations"), expected);
++        assert_eq!(kind.width(), if is_64 { 8 } else { 4 });
++    }
++}
++
++#[test]
++fn relocated_reads_reproduce_the_loader_at_any_base() {
++    for is_64 in [false, true] {
++        let file = relocated_fixture(is_64, &fixture_blocks(is_64));
++        let loaded = loaded_copy(&file);
++        let width = if is_64 { 8 } else { 4 };
++        let preferred = preferred_base(is_64);
++        for (bytes, layout) in [(&file, ImageLayout::File), (&loaded, ImageLayout::Loaded)] {
++            let image = PeImage::parse_with_layout(bytes, layout).expect("image");
++            let mut bases = vec![preferred + 0x0010_0000, preferred - 0x0001_0000];
++            if is_64 {
++                // A difference that changes the high 32 bits of a DIR64 field.
++                bases.push(0x7ff7_8b3e_0000);
++            }
++            for load_base in bases {
++                for (start, length) in [(0x1000_u32, 0x200_usize), (0x2000, 0x400)] {
++                    let original = image.read_rva(start, length).expect("original");
++                    let relocated = image
++                        .read_rva_relocated(start, length, load_base)
++                        .expect("relocated");
++                    let mut expected = original.to_vec();
++                    for (rva, target) in RELOCATED_FIELDS {
++                        let Some(at) = rva.checked_sub(start as usize).filter(|at| *at < length)
++                        else {
++                            continue;
++                        };
++                        let address = (load_base + target).to_le_bytes();
++                        expected[at..at + width].copy_from_slice(&address[..width]);
++                    }
++                    assert_eq!(
++                        relocated, expected,
++                        "{layout:?} 0x{start:x} at 0x{load_base:x}"
++                    );
++                    assert_ne!(relocated, original);
++                }
++            }
++            // At the preferred base nothing changes.
++            assert_eq!(
++                image
++                    .read_rva_relocated(0x1000, 0x200, preferred)
++                    .expect("preferred"),
++                image.read_rva(0x1000, 0x200).expect("original")
++            );
++        }
++    }
++}
++
++#[test]
++fn a_range_receives_only_its_share_of_a_straddling_field() {
++    let file = relocated_fixture(false, &fixture_blocks(false));
++    let image = PeImage::parse(&file).expect("image");
++    let patched = (0x0050_0000_u32 + 0x2010).to_le_bytes();
++    // The field at 0x1004 covers 0x1004..0x1008.
++    let tail = image
++        .read_rva_relocated(0x1006, 4, 0x0050_0000)
++        .expect("tail");
++    assert_eq!(tail[..2], patched[2..]);
++    assert_eq!(tail[2..], *image.read_rva(0x1008, 2).expect("after"));
++    assert_ne!(tail, *image.read_rva(0x1006, 4).expect("file"));
++    // Five bytes reach 0x1006, the first byte the base difference changes.
++    let head = image
++        .read_rva_relocated(0x1002, 5, 0x0050_0000)
++        .expect("head");
++    assert_eq!(head[..2], *image.read_rva(0x1002, 2).expect("before"));
++    assert_eq!(head[2..], patched[..3]);
++    assert_ne!(head, *image.read_rva(0x1002, 5).expect("file"));
++    // A range that ends where a field starts, or starts where one ends, is unchanged.
++    assert_eq!(
++        image
++            .read_rva_relocated(0x1000, 4, 0x0050_0000)
++            .expect("before"),
++        image.read_rva(0x1000, 4).expect("original")
++    );
++    assert_eq!(
++        image
++            .read_rva_relocated(0x1008, 4, 0x0050_0000)
++            .expect("after"),
++        image.read_rva(0x1008, 4).expect("original")
++    );
++    assert!(
++        image
++            .read_rva_relocated(0x1008, 0, 0x0050_0000)
++            .expect("empty")
++            .is_empty()
++    );
++}
++
++#[test]
++fn images_without_relocations_move_only_when_not_stripped() {
++    let data = fixture(false);
++    let image = PeImage::parse(&data).expect("image");
++    assert_eq!(image.base_relocation_directory(), None);
++    assert!(image.base_relocations().expect("none").is_empty());
++    assert_eq!(
++        image
++            .read_rva_relocated(0x2000, 16, 0x0050_0000)
++            .expect("unchanged"),
++        image.read_rva(0x2000, 16).expect("original")
++    );
++
++    for is_64 in [false, true] {
++        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
++        write_u16(&mut data, 0x84 + 18, 0x23); // IMAGE_FILE_RELOCS_STRIPPED
++        let image = PeImage::parse(&data).expect("image");
++        let preferred = preferred_base(is_64);
++        assert!(matches!(
++            image.read_rva_relocated(0x1000, 16, preferred + 0x10_0000),
++            Err(PeError::CannotRelocate { load_base, .. }) if load_base == preferred + 0x10_0000
++        ));
++        assert_eq!(
++            image
++                .read_rva_relocated(0x1000, 16, preferred)
++                .expect("preferred"),
++            image.read_rva(0x1000, 16).expect("original")
++        );
++    }
++
++    let data = relocated_fixture(false, &fixture_blocks(false));
++    let image = PeImage::parse(&data).expect("image");
++    let error = image
++        .read_rva_relocated(0x1000, 16, 0x1_0000_0000)
++        .expect_err("PE32 base above 4 GiB");
++    assert!(matches!(
++        error,
++        PeError::CannotRelocate {
++            load_base: 0x1_0000_0000,
++            ..
++        }
++    ));
++    assert!(error.to_string().contains("0x100000000"), "{error}");
++}
++
++#[test]
++fn malformed_relocation_tables_fail_closed() {
++    let base = 0x0050_0000;
++    let read = |data: &[u8]| {
++        let image = PeImage::parse(data).expect("headers");
++        let listed = image.base_relocations();
++        let read = image.read_rva_relocated(0x1000, 0x10, base);
++        (listed, read)
++    };
++    let both_fail = |data: &[u8], needle: &str| {
++        let (listed, ranged) = read(data);
++        for (what, reason) in [
++            (
++                "list",
++                match listed {
++                    Err(PeError::BadRelocations { reason }) => reason,
++                    other => panic!("list: expected a relocation error, got {other:?}"),
++                },
++            ),
++            ("range", relocation_error(ranged)),
++        ] {
++            assert!(
++                reason.contains(needle),
++                "{what}: {reason:?} lacks {needle:?}"
++            );
++        }
++    };
++
++    // Block sizes: odd, below the header, past the table.
++    for (size, needle) in [
++        (13_u32, "declares size 13"),
++        (4, "declares size 4"),
++        (40, "declares size 40"),
++    ] {
++        let mut data = relocated_fixture(false, &fixture_blocks(false));
++        write_u32(&mut data, RELOC_RAW + 4, size);
++        both_fail(&data, needle);
++    }
++    // A table that ends inside a block header.
++    let mut data = relocated_fixture(false, &fixture_blocks(false));
++    set_relocation_directory(&mut data, false, RELOC_RVA, 28);
++    write_u32(&mut data, RELOC_RAW + 24, 0x5000);
++    both_fail(&data, "truncated block header");
++    // A table that is not file-backed.
++    let mut data = relocated_fixture(false, &fixture_blocks(false));
++    set_relocation_directory(&mut data, false, RELOC_RVA + 0x1F0, 0x20);
++    both_fail(&data, "table:");
++    // Types this parser does not apply.
++    both_fail(
++        &relocated_fixture(false, &[(0x1000, vec![(5 << 12) | 0x004, 0])]),
++        "unsupported relocation type 5 at RVA 0x1004",
++    );
++    both_fail(
++        &relocated_fixture(false, &[(0x1000, vec![DIR64 | 0x004, 0])]),
++        "DIR64 relocation at RVA 0x1004 in a PE32 image",
++    );
++    // A field past the image's end.
++    let data = relocated_fixture(
++        false,
++        &[
++            (0x1000, vec![HIGHLOW | 0x004, 0]),
++            (0x3000, vec![HIGHLOW | 0xFFE, 0]),
++        ],
++    );
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(
++        matches!(image.base_relocations(), Err(PeError::BadRelocations { reason }) if reason.contains("0x3ffe lies outside the image"))
++    );
++
++    // Fields that overlap or repeat compound in the loader; both are refused
++    // where they meet the range.
++    for entries in [
++        vec![HIGHLOW | 0x004, HIGHLOW | 0x006],
++        vec![HIGHLOW | 0x004, HIGHLOW | 0x004],
++    ] {
++        let data = relocated_fixture(false, &[(0x1000, entries)]);
++        let image = PeImage::parse(&data).expect("headers");
++        assert_eq!(image.base_relocations().expect("listed").len(), 2);
++        assert!(relocation_error(image.read_rva_relocated(0x1000, 0x10, base)).contains("overlap"));
++        // A range that does not reach them is unaffected.
++        assert!(image.read_rva_relocated(0x1100, 0x10, base).is_ok());
++    }
++
++    // A field outside the range that overlaps one reaching into it changes
++    // that field's bytes in the loader, so it is refused too.
++    let data = relocated_fixture(false, &[(0x1000, vec![HIGHLOW | 0x001, HIGHLOW | 0x004])]);
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(relocation_error(image.read_rva_relocated(0x1006, 4, base)).contains("overlap"));
++    assert!(relocation_error(image.read_rva_relocated(0x1000, 2, base)).contains("overlap"));
++    assert!(image.read_rva_relocated(0x100F, 4, base).is_ok());
++
++    // A relocated field that straddles the end of its section's file data.
++    let mut data = relocated_fixture(false, &[(0x1000, vec![HIGHLOW | 0x1FE, 0])]);
++    let text = OPTIONAL + 0xE0;
++    write_u32(&mut data, text + 8, 0x300);
++    let image = PeImage::parse(&data).expect("headers");
++    assert!(
++        relocation_error(image.read_rva_relocated(0x11FC, 4, base))
++            .contains("relocated field at RVA 0x11fe")
++    );
++}
++
++#[test]
++fn a_zero_sized_block_ends_the_table() {
++    for is_64 in [false, true] {
++        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
++        // Zero the second block's size: it and everything after it are padding.
++        write_u32(&mut data, RELOC_RAW + 12 + 4, 0);
++        write_u16(&mut data, RELOC_RAW + 12 + 8, 0xFFFF);
++        let image = PeImage::parse(&data).expect("image");
++        let listed = image.base_relocations().expect("relocations");
++        assert_eq!(
++            listed
++                .iter()
++                .map(|relocation| relocation.rva)
++                .collect::<Vec<_>>(),
++            [0x1004, 0x10F0]
++        );
++        let preferred = preferred_base(is_64);
++        assert_eq!(
++            image
++                .read_rva_relocated(0x2100, 4, preferred + 0x10_0000)
++                .expect("unrelocated"),
++            image.read_rva(0x2100, 4).expect("original")
++        );
++    }
++}
++
++#[test]
++fn decoded_relocation_budget_is_enforced() {
++    let mut relocations = Vec::new();
++    let relocation = BaseRelocation {
++        rva: 0x1000,
++        kind: RelocationKind::HighLow,
++    };
++    for _ in 0..relocations::MAX_DECODED_RELOCATIONS {
++        relocations::push_relocation(&mut relocations, relocation).expect("within budget");
++    }
++    assert!(matches!(
++        relocations::push_relocation(&mut relocations, relocation),
++        Err(PeError::BadRelocations { .. })
++    ));
++    assert_eq!(relocations.len(), relocations::MAX_DECODED_RELOCATIONS);
++}
++
++#[test]
++fn hostile_relocation_tables_never_panic() {
++    let mut state = 0x5EED_1234u32;
++    for case in 0..256 {
++        let is_64 = case % 2 == 0;
++        let mut data = relocated_fixture(is_64, &fixture_blocks(is_64));
++        for _ in 0..6 {
++            state ^= state << 13;
++            state ^= state >> 17;
++            state ^= state << 5;
++            // Mutate the table, the directory entry or the relocated fields.
++            let index = match state % 3 {
++                0 => RELOC_RAW + (state >> 8) as usize % 32,
++                1 => OPTIONAL + if is_64 { 112 } else { 96 } + 40 + (state >> 8) as usize % 8,
++                _ => TEXT_RAW + (state >> 8) as usize % 0x200,
++            };
++            data[index] = (state >> 24) as u8;
++        }
++        if let Ok(image) = PeImage::parse(&data) {
++            let _ = image.base_relocations();
++            for (start, length) in [(0x1000, 0x200), (0x2000, 0x400), (0x3000, 0x20)] {
++                let _ = image.read_rva_relocated(start, length, 0x0123_0000);
++                let _ = image.read_rva_relocated(start, length, u64::MAX);
++            }
++        }
++    }
++}
+diff --git a/crates/memdiver-integration-tests/tests/relocations.rs b/crates/memdiver-integration-tests/tests/relocations.rs
+new file mode 100644
+index 0000000..fbd2f47
+--- /dev/null
++++ b/crates/memdiver-integration-tests/tests/relocations.rs
+@@ -0,0 +1,102 @@
++//! End-to-end check that relocated reads of a module file reproduce the bytes
++//! the Windows loader mapped.
++#![allow(missing_docs, unreachable_pub)]
++
++mod common;
++
++#[cfg(windows)]
++use common::Fixture;
++
++/// `IMAGE_SCN_MEM_WRITE` and `IMAGE_SCN_MEM_DISCARDABLE`: sections the
++/// program may change after loading, or that need not stay mapped.
++#[cfg(windows)]
++const UNSTABLE: u32 = 0x8000_0000 | 0x0200_0000;
++
++/// The fixture's own module file, read at its live base, equals its mapped
++/// read-only sections: every relocated field, and a window around the first.
++#[cfg(windows)]
++#[test]
++fn relocated_file_reads_match_the_live_module() {
++    use memdiver::image::PeImage;
++
++    let fixture = Fixture::spawn();
++    let module = fixture
++        .process
++        .module(&fixture.name())
++        .expect("module lookup")
++        .expect("fixture module");
++    let file = std::fs::read(module.path()).expect("read fixture image");
++    let image = PeImage::parse(&file).expect("parse fixture PE");
++    let base = module.base();
++    // x86 code carries absolute addresses; x86-64 code is RIP-relative, so its
++    // relocated fields are in read-only data.
++    let code: Vec<_> = image
++        .base_relocations()
++        .expect("fixture relocations")
++        .into_iter()
++        .filter(|relocation| {
++            image
++                .section_for_rva(relocation.rva)
++                .is_some_and(|section| section.characteristics & UNSTABLE == 0)
++        })
++        .collect();
++    assert!(
++        !code.is_empty(),
++        "the fixture's read-only sections carry no base relocations"
++    );
++    let moved = base.get() != image.image_base();
++    let mut changed = 0;
++    for relocation in &code {
++        let width = relocation.kind.width();
++        let expected = image
++            .read_rva_relocated(relocation.rva, width, base.get())
++            .expect("relocated field");
++        let live = fixture
++            .process
++            .read_bytes(
++                base.checked_add(u64::from(relocation.rva))
++                    .expect("field address"),
++                width,
++            )
++            .expect("live field");
++        assert_eq!(
++            live, expected,
++            "field at RVA 0x{:x} with the module at {base}",
++            relocation.rva
++        );
++        if expected != image.read_rva(relocation.rva, width).expect("file field") {
++            changed += 1;
++        }
++    }
++    // A moved module must show the relocation applied; one at its preferred
++    // base must show the file bytes unchanged.
++    assert_eq!(
++        changed > 0,
++        moved,
++        "{changed} of {} fields changed with the module at {base} (preferred 0x{:x})",
++        code.len(),
++        image.image_base()
++    );
++    eprintln!(
++        "module at {base}, preferred 0x{:x}: {} relocated fields checked, {changed} changed",
++        image.image_base(),
++        code.len()
++    );
++    // A 256-byte window of the same section around the first relocated field,
++    // including bytes no relocation touches.
++    let section = image.section_for_rva(code[0].rva).expect("code section");
++    let section_end = section.virtual_address + section.size_of_raw_data.min(section.virtual_size);
++    let start = code[0].rva.saturating_sub(128).max(section.virtual_address);
++    let length = (section_end - start).min(256) as usize;
++    let expected = image
++        .read_rva_relocated(start, length, base.get())
++        .expect("relocated window");
++    let live = fixture
++        .process
++        .read_bytes(
++            base.checked_add(u64::from(start)).expect("window address"),
++            length,
++        )
++        .expect("live window");
++    assert_eq!(live, expected, "window at RVA 0x{start:x}");
++}
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index fdc3ce1..db81ef5 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -66,3 +66,13 @@ Owner-directed change to the review gate; recorded because it alters `extraction
+ 6. `AGENTS.md` 'Lint and gate additions': 'Record Wine and i686 results under `reports/verification/`' became 'State Wine and i686 results in the commit body', following item 2. The 'Review checklist before every commit' still requires `just check` and `just ci` on the final tree; only the saved logs are dropped.
+ 7. Files changed: `.agents/skills/extraction-review-gate/SKILL.md`, `.agents/skills/extraction-reviewer/SKILL.md`, the four `extraction-reviewer.md` agent files (`.agents/`, `.claude/`, `.omp/`, `.kimi-code/`), `docs/extraction/DECISION_LOG.md`, `STATUS.md` and `AGENTS.md` (one line)
+ 8. Existing files under `reports/` stay as history. Reversible by reverting this change.
++
++## DL-009: base relocations and the 0.5.0 cascade
++
++Owner-directed feature, recorded because it is outside the extraction plan and changes the public error type.
++
++1. Need: Shenlong derives client code addresses from the client file and must check the bytes at each one against the running module before it hooks or calls it. The Metin2 clients are `DYNAMIC_BASE` and Wine maps them away from 0x400000 in practice (logged bases 0x490000, 0x850000, 0xa00000), so the file bytes differ from memory wherever the loader applied a base relocation. Hand-written signatures used to wildcard those bytes; derived addresses have no signature. `memdiver-image` had no relocation reader, and the owner directed that the substrate gain one rather than Shenlong carrying its own PE parsing.
++2. API: `PeImage::base_relocation_directory`, `PeImage::base_relocations` (budgeted at 8 Mi entries like the export and import decoders) and `PeImage::read_rva_relocated(rva, length, load_base)`, with `BaseRelocation` and the non-exhaustive `RelocationKind {HighLow, Dir64}`. Only the types x86 and x86-64 images use are applied. `HIGH`, `LOW`, `HIGHADJ` and the machine-specific types are rejected rather than guessed. A zero `SizeOfBlock` ends the table, matching the Windows and Wine loaders. Overlapping or repeated fields inside the requested range are refused, because the loader would compound them.
++3. Breaking change, accepted by the owner: `PeError` becomes `#[non_exhaustive]` (AGENTS.md already says error enum additions are non-exhaustive) and gains `BadRelocations` and `CannotRelocate`. The next release is therefore 0.5.0. `memdiver-call`/`memdiver-inject` (which wraps `PeError`) and `hookrys` require `memdiver` 0.4, so they are re-released against 0.5.0 in their own repositories. Otherwise a consumer would link two `memdiver` copies, and with them two guarded-read exception handlers in one process. The owner authorized pushing and publishing that cascade once each repository's gate and review pass.
++4. Evidence: synthetic PE32 and PE32+ tables (all fail-closed paths, straddling fields, loaded layout, a hostile-mutation sweep). Decoding the two sandbox Metin2 clients and the 38 other PE files beside them succeeds, and an independent decoder gives the same counts (945,126 and 1,362,622 relocations). A Windows integration test compares every relocated field in the fixture's read-only sections with the live module. Wine rebased both fixtures (x86-64 to 0x7ff78b3e0000, x86 to 0xe40000), and all 1,760 and 12,450 fields matched the loader.
++5. Unchanged: `memdiver-image` stays `forbid(unsafe_code)`, performs no I/O and never panics on input. No existing check or rule is weakened.
+### END DIFF

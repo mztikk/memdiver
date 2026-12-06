@@ -50,7 +50,7 @@ in CI).
 | Bounded C strings and UTF-16LE strings | yes | yes |
 | Wait for process exit | yes | yes |
 | Enable SeDebugPrivilege (opt-in) | no | yes |
-| PE32/PE32+ file and loaded-image headers, sections, imports and exports | yes | yes |
+| PE32/PE32+ file and loaded-image headers, sections, imports, exports and base relocations | yes | yes |
 | Module exports (PE via `memdiver-image`, ELF via goblin) | yes | yes |
 | Detect target exit | yes | yes |
 | PID reuse cannot redirect access | yes | yes |
@@ -148,7 +148,7 @@ profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
 |---|---|
 | `memdiver-sys` | One per operating-system operation: `ProcessHandle::{open_with, read, write, regions, regions_without_paths, modules, read_module_file}`, `processes`, `local_regions`. Zero-length transfers record nothing. Operations that leave a resource in a transient state (protection changes, raw allocations, frees run from `Drop`, the write inside a scoped code write) are deliberately not instrumented. `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken; `Process::protect` has no scope. |
 | `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
-| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports}`. |
+| `memdiver-image` | `PeImage::{parse_with_layout, exports, imports, base_relocations, read_rva_relocated}`. |
 | `memdiver-local` | `ProcessSelf::read`/`write`, `platform::query_region`, `platform::enumerate_regions`, `platform::write_code_current`, `DirectMemory::copy_checked`. |
 
 The feature is off by default and the scopes then compile to nothing (the
@@ -284,7 +284,7 @@ fn main() -> Result<(), memdiver::Error> {
 | `memdiver::local::raw` | Unaligned typed and volatile accessors for established local addresses. |
 | `CycleCheck` | Allocation-free Brent cycle detection for hot linked-node walks. |
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
-| `memdiver::image::{PeImage, ImageLayout}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports and exports over file or loaded bytes. |
+| `memdiver::image::{PeImage, ImageLayout, BaseRelocation, RelocationKind}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports, exports and base relocations over file or loaded bytes; `read_rva_relocated` gives an RVA range as the loader maps it at another base. |
 | `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
 | `Process::resolve_signature_in_module[_of]` | Resolve a signature against a copied loaded PE module using its live base. |
 | `Export` | A named module export and its live address. |
