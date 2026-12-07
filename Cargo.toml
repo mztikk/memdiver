@@ -36,6 +36,7 @@ windows-sys = { version = "0.61", features = [
     # Required by memdiver-local's i686 guarded copy: windows-sys gates
     # AddVectoredExceptionHandler and EXCEPTION_POINTERS behind this feature.
     "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",

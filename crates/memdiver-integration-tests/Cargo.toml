@@ -10,6 +10,7 @@ repository.workspace = true
 publish = false
 
 [features]
+windows-direct-syscalls = ["memdiver/windows-direct-syscalls"]
 # Runs `tests/profiling.rs`: every layer's profiling scopes through the façade.
 profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin", "memdiver/profile-with-puffin"]
 

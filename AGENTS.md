@@ -18,7 +18,15 @@ Run from the repository root. Every command must pass without warnings.
 just check           # fmt-check, clippy, tests, doc tests, docs
 just windows-check   # cross-check every target for x86_64-pc-windows-gnu
 just windows-clippy  # clippy for the Windows target
+just windows-default # check and clippy for the default (standard) Windows backend
 ```
+
+The strict `windows-direct-syscalls` feature supports x86_64 Windows and i686
+Wine. The `windows-check`, `windows-clippy` and `wine-test` recipes use
+`--all-features`; `windows-default` covers the standard Win32 backend that
+`--all-features` compiles out on x86 targets. The i686 backend transitions to
+the x64 syscall ABI and must pass the same canary and integration suite; native
+32-bit Windows and WOW64 return `Unsupported` rather than falling back.
 
 Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
 --locked`), one process per test, configured in `.config/nextest.toml` (DL-006).
@@ -231,6 +239,20 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
 
 ### Windows
 
+* The opt-in `windows-direct-syscalls` feature is strict and supports x86_64
+  Windows and i686 Wine. Raw stubs and SSN resolution live in `memdiver-sys`;
+  every process and memory operation, including `memdiver-local`, uses the
+  selected backend. Resolve SSNs once from validated loaded-ntdll prefixes and
+  require the raw time canary before opening a handle. i686 Wine uses a static
+  Heaven's Gate transition with explicit x64 NT layouts, an aligned 64-bit
+  stack, sign-extended pseudo-handles, and preserved i686 callee-saved
+  registers. Never silently fall back to Win32. NTSTATUS values are translated
+  to the existing Win32 raw-error contract, and partial transfer counts and
+  exact per-page protection restoration are preserved. Direct module
+  enumeration groups image regions by allocation base and retains exact mapping
+  coverage. Module export file I/O and the Rust runtime remain documented
+  exceptions; this is not a no-imports or stealth guarantee. Native 32-bit
+  Windows, WOW64, and non-x86 architectures return `Unsupported`.
 * Request the rights you actually use: query, VM read, VM write, VM operation,
   synchronize. If a right is missing, opening fails with `AccessDenied`.
 * `OpenProcess` returns a null handle on failure. `CreateToolhelp32Snapshot`

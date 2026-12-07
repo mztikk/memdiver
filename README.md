@@ -54,6 +54,7 @@ in CI).
 | Module exports (PE via `memdiver-image`, ELF via goblin) | yes | yes |
 | Detect target exit | yes | yes |
 | PID reuse cannot redirect access | yes | yes |
+| `windows-direct-syscalls` for process and memory operations | no-op | x86_64 + i686 Wine; fail closed |
 
 `Process::write_code` is available on Linux and Windows. Its instruction-cache
 coherence guarantee is limited to x86/x86_64: on other architectures, including
@@ -130,6 +131,32 @@ working inside the workspace.
 The crate is a façade over `memdiver-core`, `memdiver-image` and
 `memdiver-local`; core and local use the low-level `memdiver-sys` bindings.
 Most users only need `memdiver`.
+
+### Optional Windows direct syscalls
+
+```toml
+memdiver = { version = "0.5", features = ["windows-direct-syscalls"] }
+```
+
+On x86_64 Windows and i686 Wine this uses raw x64 system calls for process and
+memory operations, including `memdiver-local` reads, writes, queries,
+allocation and protection. The i686 backend uses a static Heaven's Gate
+transition with an aligned 64-bit stack and a checked return to 32-bit mode.
+It bypasses user-mode hooks on those operations, but not kernel callbacks, ETW,
+or anti-cheat drivers. SSNs are resolved once from validated loaded-ntdll stubs,
+and a startup canary must succeed before a handle is opened. Initialization and
+operations fail with `Error::Unsupported` rather than silently using Win32.
+The feature is a no-op on Linux and unsupported on native 32-bit Windows,
+WOW64, and non-x86 Windows architectures.
+
+This is not a no-imports or stealth guarantee: the Rust runtime and SSN lookup
+still use ordinary DLL facilities, a hook that rewrites an SSN while preserving
+the stub prefix can poison resolution, and module export files are still read
+with `std::fs`. Direct module enumeration scans image regions, so manually
+mapped images can appear; exact mapping ranges are retained. Under Wine, raw
+syscalls require working Syscall User Dispatch (Wine 11.5 or newer on a
+supporting Linux kernel) and are substantially slower for small transfers. The
+i686 transition is a known anti-cheat heuristic, not a stealth mechanism.
 
 ### Optional profiling
 
@@ -407,6 +434,12 @@ cat /proc/sys/kernel/yama/ptrace_scope
 
 ### Windows
 
+* With `windows-direct-syscalls`, the operations below use their native `Nt*`
+  counterparts on x86_64. Process enumeration uses
+  `NtQuerySystemInformation(SystemProcessInformation)`, and modules are grouped
+  from `NtQueryVirtualMemory` image regions with NT paths converted through
+  direct symbolic-link queries. Adjacent image regions are merged without
+  hiding real gaps. There is no Win32 fallback after initialization failure.
 * `OpenProcess` is requested with query, VM-read, VM-write, VM-operation, and
   synchronize access. If any right is denied, opening fails with
   `Error::AccessDenied`; run elevated when inspecting higher-integrity processes.

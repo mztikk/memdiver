@@ -14,6 +14,10 @@ readme = "../../README.md"
 exclude = ["benches/", "tests/"]
 
 [features]
+windows-direct-syscalls = [
+    "memdiver-core/windows-direct-syscalls",
+    "memdiver-sys/windows-direct-syscalls",
+]
 # Records `profiling` scopes around the OS transfers, region queries and
 # direct copies, and enables the same feature in `memdiver-core` and
 # `memdiver-sys`. Scopes are compiled out unless this is enabled, and they stay

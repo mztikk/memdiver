@@ -7,6 +7,27 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The low-level `memdiver_sys::{page_size, allocation_granularity,
+  application_range}` helpers now return `Result`, allowing the strict direct
+  backend to report initialization/query failure instead of inventing fallback
+  values. `memdiver` and `memdiver-core` public allocation APIs are unchanged.
+
+### Added
+
+- `windows-direct-syscalls` on `memdiver`, `memdiver-core`, `memdiver-local`,
+  `memdiver-sys` and the integration-test crate. On x86_64 Windows and i686
+  Wine, process and memory operations use raw x64 system calls after validated
+  SSN resolution and a startup canary; current-process operations use the same
+  backend. i686 Wine enters the x64 ABI through a static Heaven's Gate
+  transition with an aligned stack and preserved i686 callee-saved registers.
+  The feature covers process/module/region enumeration, waits, pointer width,
+  privileges, allocation, protection, partial transfers and scoped code writes.
+  It is default-off, a Linux no-op, and fails closed with `Unsupported` on
+  native 32-bit Windows, WOW64, other architectures, or failed initialization.
+  Module export file I/O remains on the documented ordinary file path.
+
 ## [0.5.0] - 2026-12-06
 
 ### Breaking changes

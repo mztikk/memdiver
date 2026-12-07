@@ -47,10 +47,18 @@
 //! | Wait for process exit | yes | yes |
 //! | Enable debug privilege | no | yes |
 //! | Module exports (PE / ELF) | yes | yes |
+//! | Raw process/memory syscalls (`windows-direct-syscalls`) | no-op | x86_64 + i686 Wine |
 //!
 //! `Process::write_code` is available on every supported target. Its
 //! instruction-cache coherence guarantee is limited to x86/x86_64; see the
 //! method documentation.
+//!
+//! The `windows-direct-syscalls` feature selects raw system calls for Windows
+//! process and memory operations, including the in-process backend. It is
+//! supported for x86_64 callers and i686 Wine, validates SSNs and a startup
+//! canary, and never falls back silently. Native 32-bit Windows is
+//! unsupported. Module-file I/O and the Rust runtime still use their ordinary
+//! OS paths. On Linux the feature has no effect.
 //!
 //! # Operating-system permission model
 //!

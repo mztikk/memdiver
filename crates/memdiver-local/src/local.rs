@@ -12,7 +12,9 @@ use crate::region_cache::{ReadFault, RegionCache, SnapshotMemory};
 /// Which validated copy strategy a [`LocalMemory`] uses for reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalMode {
-    /// Current-process OS reads: `ReadProcessMemory` on Windows, `/proc/self/mem` on Linux.
+    /// Current-process OS reads: `ReadProcessMemory` by default on Windows,
+    /// `NtReadVirtualMemory` with `windows-direct-syscalls`, and `/proc/self/mem`
+    /// on Linux.
     ProcessSelf,
     /// Volatile copy after a cached local region query. Invalidate whenever
     /// code on another thread may unmap or protect source pages.
@@ -122,7 +124,9 @@ fn preflight(address: Address, out: &[u8]) -> std::result::Result<(), ReadFault>
 }
 
 fn cache_query(address: u64) -> Option<crate::region_cache::Region> {
-    let region = platform::query_region_unprofiled(Address::new(address))?;
+    let region = platform::query_region_unprofiled(Address::new(address))
+        .ok()
+        .flatten()?;
     let readable = region.protection().is_readable() && !region.protection().is_guarded();
     Some(crate::region_cache::Region {
         start: region.base().get(),
@@ -431,7 +435,7 @@ impl Memory for LocalMemory {
     }
 
     fn query(&self, address: Address) -> Result<Option<Region>> {
-        Ok(platform::query_region(address))
+        platform::query_region(address)
     }
 
     fn regions(&self) -> Result<Vec<Region>> {
@@ -521,7 +525,7 @@ impl Memory for ProcessSelfMemory {
     }
 
     fn query(&self, address: Address) -> Result<Option<Region>> {
-        Ok(platform::query_region(address))
+        platform::query_region(address)
     }
 
     fn regions(&self) -> Result<Vec<Region>> {

@@ -7,7 +7,7 @@
 //! * [`LocalMode::Direct`]: a volatile copy after cached region validation.
 //!   It is the object-manager/hot path: callers bind it to the thread owning
 //!   the copied structures and invalidate cached answers whenever game code
-//!   may have run. Under Wine, one `VirtualQuery` per small hot-path read is
+//!   may have run. Under Wine, one OS region query per small hot-path read is
 //!   tens of microseconds after a frame; this mode amortizes that cost.
 //! * [`LocalMode::Guarded`]: i686 Windows only. One `rep movsb` with a
 //!   process-wide vectored exception handler turns a fault at that instruction

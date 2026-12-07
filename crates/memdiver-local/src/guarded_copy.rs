@@ -1,6 +1,6 @@
 //! An i686 Windows copy of local memory that survives a fault.
 //!
-//! The direct reader's page check (`VirtualQuery`) is a system call; under
+//! The direct reader's page check (an OS region query) is a system call; under
 //! Wine the first one after a game frame costs tens of microseconds, and a
 //! check that reads a few words pays it every time. This copy needs no page
 //! check: it is one `rep movsb`, and a vectored exception handler, registered
@@ -26,7 +26,6 @@
 
 #![cfg(all(windows, target_arch = "x86"))]
 
-use std::mem::MaybeUninit;
 use std::ptr;
 use std::sync::OnceLock;
 
@@ -38,8 +37,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_POINTERS,
 };
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS,
-    PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualAlloc, VirtualFree, VirtualProtect, VirtualQuery,
+    PAGE_GUARD, PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
 
 // The copy: `memdiver_local_guarded_copy(dest, source, len) -> u32` (cdecl),
@@ -170,59 +168,35 @@ fn restore_guard(address: usize) {
     if protection & PAGE_GUARD != 0 {
         return;
     }
-    let mut previous: PAGE_PROTECTION_FLAGS = 0;
-    // SAFETY: changes only the protection of one committed page, adding the
-    // guard the fault just cleared. The address is not dereferenced. See the
-    // module docs for the unavoidable reallocation race.
-    unsafe {
-        VirtualProtect(
-            ptr::with_exposed_provenance_mut::<c_void>(page),
-            1,
-            protection | PAGE_GUARD,
-            &raw mut previous,
-        );
-    }
+    // The selected backend changes only the protection of one committed page,
+    // adding the guard the fault just cleared. See the module docs for the
+    // unavoidable reallocation race.
+    let _ = memdiver_sys::protect_local_raw(page as u64, 1, protection | PAGE_GUARD);
 }
 
 fn protection_of(address: usize) -> Option<PAGE_PROTECTION_FLAGS> {
-    let mut info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-    // SAFETY: `info` is a writable exact-size out parameter; the address is
-    // only a lookup key.
-    let written = unsafe {
-        VirtualQuery(
-            ptr::with_exposed_provenance::<c_void>(address),
-            info.as_mut_ptr(),
-            size_of::<MEMORY_BASIC_INFORMATION>(),
-        )
-    };
-    if written < size_of::<MEMORY_BASIC_INFORMATION>() {
-        return None;
-    }
-    // SAFETY: `VirtualQuery` reported a filled structure.
-    let info = unsafe { info.assume_init() };
-    (info.State == MEM_COMMIT).then_some(info.Protect)
+    memdiver_sys::local_raw_protection(address as u64)
+        .ok()
+        .flatten()
 }
 
 fn probe() -> Result<(), &'static str> {
-    // SAFETY: a fresh private allocation; nothing else knows the address.
-    let base = unsafe {
-        VirtualAlloc(
-            ptr::null(),
-            2 * PAGE,
-            MEM_RESERVE | MEM_COMMIT,
-            PAGE_READWRITE,
-        )
+    // A fresh private allocation through the selected backend; nothing else
+    // knows the address.
+    let Ok(Some(start)) = memdiver_sys::allocate_local_at(
+        None,
+        2 * PAGE,
+        memdiver_sys::Protection::READ | memdiver_sys::Protection::WRITE,
+    ) else {
+        return Err("the allocation of the probe pages failed");
     };
-    if base.is_null() {
-        return Err("VirtualAlloc of the probe pages failed");
-    }
-    let start = base as usize;
+    let start = start as usize;
     let outcome = probe_pages(start);
-    // SAFETY: releases the allocation made above and used by nobody else.
-    let released = unsafe { VirtualFree(base, 0, MEM_RELEASE) } != 0;
+    // Releases the allocation made above and used by nobody else.
+    let released = memdiver_sys::free_local(start as u64, 0).is_ok();
     outcome?;
     if !released {
-        return Err("VirtualFree of the probe pages failed");
+        return Err("the release of the probe pages failed");
     }
     let mut word = [0_u8; 4];
     // SAFETY: the handler is registered and the released range faults. If
@@ -274,20 +248,7 @@ fn probe_pages(start: usize) -> Result<(), &'static str> {
 }
 
 fn protect(page: usize, protection: PAGE_PROTECTION_FLAGS) -> Result<(), &'static str> {
-    let mut previous: PAGE_PROTECTION_FLAGS = 0;
-    // SAFETY: changes protection only inside this probe's private allocation.
-    let changed = unsafe {
-        VirtualProtect(
-            ptr::with_exposed_provenance_mut::<c_void>(page),
-            1,
-            protection,
-            &raw mut previous,
-        )
-    };
-    if changed == 0 {
-        return Err("VirtualProtect of a probe page failed");
-    }
-    Ok(())
+    memdiver_sys::protect_local_raw(page as u64, 1, protection)
+        .map(|_| ())
+        .map_err(|_| "changing the protection of a probe page failed")
 }
-
-use std::ffi::c_void;

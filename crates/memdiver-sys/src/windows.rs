@@ -1,55 +1,65 @@
-//! Windows backend built on `OpenProcess`, `ReadProcessMemory`,
-//! `WriteProcessMemory`, `VirtualQueryEx`, `VirtualProtectEx` and
-//! `EnumProcessModulesEx`.
+//! Windows process and memory backend.
 //!
-//! The kernel `HANDLE` stored in [`ProcessHandle`] pins the process instance.
-//! Every operation, including module enumeration, goes through that handle, so
-//! PID reuse cannot redirect a query to a different process.
+//! The default backend uses Win32. The `windows-direct-syscalls` feature selects
+//! raw x64 system calls after validated SSN resolution and a startup canary.
+//! i686 Wine reaches the x64 ABI through a static compatibility transition.
+//! The kernel `HANDLE` stored in [`ProcessHandle`] pins the process instance in
+//! either mode. Every operation, including module enumeration, goes through that
+//! handle, so PID reuse cannot redirect a query to a different process.
+
+#[cfg(all(
+    feature = "windows-direct-syscalls",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+mod direct;
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64"))
+))]
+mod standard;
+
+#[cfg(all(
+    feature = "windows-direct-syscalls",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+use direct as backend;
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64"))
+))]
+use standard as backend;
 
 use crate::profile::profile_scope;
 use std::ffi::{OsString, c_void};
 use std::fmt;
 use std::fs::File;
-use std::mem::{size_of, zeroed};
+use std::mem::zeroed;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::ptr;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND,
-    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_ADDRESS, ERROR_INVALID_HANDLE,
-    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOACCESS, ERROR_NOT_ALL_ASSIGNED,
-    ERROR_NOT_FOUND, ERROR_PARTIAL_COPY, ERROR_PATH_NOT_FOUND, FILETIME, GetLastError, HANDLE,
-    HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
-};
-use windows_sys::Win32::Security::{
-    AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
-    TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
-};
-use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    ERROR_ACCESS_DENIED, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER,
+    ERROR_INVALID_ADDRESS, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOACCESS,
+    ERROR_NOT_FOUND, ERROR_PARTIAL_COPY, ERROR_PATH_NOT_FOUND, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_RELEASE, MEM_RESERVE, MEMORY_BASIC_INFORMATION,
     PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD,
     PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
-    VirtualAlloc, VirtualAllocEx, VirtualFree, VirtualFreeEx, VirtualProtect, VirtualProtectEx,
-    VirtualQuery, VirtualQueryEx,
 };
-use windows_sys::Win32::System::ProcessStatus::{
-    EnumProcessModulesEx, GetModuleFileNameExW, GetModuleInformation, LIST_MODULES_ALL, MODULEINFO,
-};
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 use windows_sys::Win32::System::SystemInformation::{
-    GetSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT,
-    IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_UNKNOWN, SYSTEM_INFO,
+    IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT,
+    IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_UNKNOWN,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, IsWow64Process, IsWow64Process2, OpenProcess,
-    OpenProcessToken, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_OPERATION, PROCESS_VM_READ,
-    PROCESS_VM_WRITE, QueryFullProcessImageNameW, WaitForSingleObject,
+    PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_OPERATION,
+    PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 
 use crate::{
@@ -68,6 +78,45 @@ const READ_ONLY_ACCESS: PROCESS_ACCESS_RIGHTS =
 
 const MAX_MODULE_ATTEMPTS: u32 = 8;
 const MAX_PROCESS_ATTEMPTS: u32 = 8;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SystemInfo {
+    page_size: u32,
+    allocation_granularity: u32,
+    minimum_address: u64,
+    maximum_address: u64,
+}
+
+/// Initializes the selected Windows backend before any process handle is opened.
+///
+/// With `windows-direct-syscalls`, this resolves and validates every SSN and
+/// runs the raw-syscall canary. Failure is [`ErrorKind::Unsupported`]; there is
+/// no fallback to Win32.
+pub fn initialize() -> Result<(), Error> {
+    ensure_backend_supported()
+}
+
+fn ensure_backend_supported() -> Result<(), Error> {
+    #[cfg(all(
+        feature = "windows-direct-syscalls",
+        not(any(target_arch = "x86", target_arch = "x86_64"))
+    ))]
+    {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            None,
+            "windows-direct-syscalls supports x86_64 Windows and i686 Wine callers",
+        ));
+    }
+    #[cfg(any(
+        not(feature = "windows-direct-syscalls"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    ))]
+    {
+        backend::ensure_supported()
+    }
+}
 
 /// A pinned handle to a Windows process.
 ///
@@ -125,34 +174,28 @@ impl ProcessHandle {
             ));
         }
 
+        ensure_backend_supported()?;
         let access = if writable {
             READ_WRITE_ACCESS
         } else {
             READ_ONLY_ACCESS
         };
-        // SAFETY: OpenProcess has no pointer preconditions. The returned handle
-        // is checked for null and owned by the ProcessHandle on success.
-        let handle = unsafe { OpenProcess(access, 0, pid) };
-        if handle.is_null() {
-            let code = last_error_code();
-            let kind = match code {
-                ERROR_INVALID_PARAMETER | ERROR_NOT_FOUND => ErrorKind::NotFound,
-                ERROR_ACCESS_DENIED => ErrorKind::PermissionDenied,
-                _ => ErrorKind::Other,
-            };
-            return Err(win_error_with_kind(code, kind));
-        }
-
-        let handle = OwnedHandle::new(handle);
+        let handle = OwnedHandle::new(backend::open_process(access, pid)?);
         // A terminated process object can remain openable while another handle
         // keeps it alive. Reject it here instead of returning a handle whose
         // first operation fails.
-        match unsafe { WaitForSingleObject(handle.as_handle(), 0) } {
+        match backend::wait_for_single_object(handle.as_handle(), 0)? {
             WAIT_OBJECT_0 => return Err(process_exited(pid)),
             WAIT_TIMEOUT => {}
-            _ => return Err(last_error()),
+            _ => {
+                return Err(Error::new(
+                    ErrorKind::Other,
+                    None,
+                    "the process wait returned an unexpected status",
+                ));
+            }
         }
-        let creation_time = process_creation_time(handle.as_handle())?;
+        let creation_time = backend::process_creation_time(handle.as_handle())?;
         Ok(Self {
             pid,
             handle,
@@ -180,45 +223,17 @@ impl ProcessHandle {
     ///
     /// A 32-bit process (including x86-on-x64 and ARM32-on-ARM64) is reported
     /// as [`PointerWidth::Bits32`]; 64-bit targets are [`PointerWidth::Bits64`].
-    /// `IsWow64Process2` supplies the machine pair, with `IsWow64Process` as a
+    /// The standard backend uses `IsWow64Process2`, with `IsWow64Process` as a
     /// fallback when the call fails. `IsWow64Process2` is a static kernel32
-    /// import, so the binary requires a Windows version that exports it
-    /// (Windows 10 1709 or newer); the fallback is not a loader-compatibility
-    /// mechanism for older systems.
+    /// import, so the standard binary requires a Windows version that exports
+    /// it (Windows 10 1709 or newer). The direct backend uses
+    /// `NtQueryInformationProcess(ProcessWow64Information)` instead.
     ///
     /// # Errors
     ///
     /// Returns an error when the Win32 query fails.
     pub fn pointer_width(&self) -> Result<PointerWidth, Error> {
-        let mut process_machine = IMAGE_FILE_MACHINE_UNKNOWN;
-        let mut native_machine = IMAGE_FILE_MACHINE_UNKNOWN;
-        // SAFETY: the handle is owned by `self` and both output parameters are
-        // writable for one machine value.
-        let succeeded = unsafe {
-            IsWow64Process2(
-                self.handle.as_handle(),
-                &mut process_machine,
-                &mut native_machine,
-            )
-        };
-        if succeeded != 0 {
-            return Ok(pointer_width_from_machines(process_machine, native_machine));
-        }
-
-        // Fall back when IsWow64Process2 fails. This is not a compatibility
-        // path for systems that lack the export: the import is static, so the
-        // binary would not load there.
-        let mut wow64 = 0i32;
-        // SAFETY: the handle is owned by `self` and `wow64` is writable.
-        let succeeded = unsafe { IsWow64Process(self.handle.as_handle(), &mut wow64) };
-        if succeeded == 0 {
-            return Err(last_error());
-        }
-        Ok(if wow64 != 0 || cfg!(target_pointer_width = "32") {
-            PointerWidth::Bits32
-        } else {
-            PointerWidth::Bits64
-        })
+        backend::pointer_width(self.handle.as_handle())
     }
 
     /// Returns the executable path recorded by the operating system, when
@@ -243,93 +258,23 @@ impl ProcessHandle {
     /// # Errors
     ///
     /// Returns an error when the address cannot be represented on this host or
-    /// when `ReadProcessMemory` fails. A failure that copied a prefix of the
-    /// range exposes the count through [`Error::transferred`].
+    /// when the process-memory read fails. A failure that copied a prefix of
+    /// the range exposes the count through [`Error::transferred`].
     pub fn read(&self, address: u64, buffer: &mut [u8]) -> Result<usize, Error> {
         if buffer.is_empty() {
             return Ok(0);
         }
         profile_scope!("ProcessHandle::read");
         let address = checked_address(address, buffer.len())?;
-        let mut transferred = 0;
-        // SAFETY: the process handle is valid, `address` names a range of
-        // `buffer.len()` bytes, and `buffer` is valid for writes of that size.
-        let succeeded = unsafe {
-            ReadProcessMemory(
-                self.handle.as_handle(),
-                address as *const c_void,
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut transferred,
-            )
-        };
-        if succeeded == 0 {
-            let code = last_error_code();
+        let result = read_memory(self.handle.as_handle(), address, buffer);
+        if result.is_err() {
             // A failed transfer against an exited process usually reports
             // ERROR_PARTIAL_COPY rather than ERROR_INVALID_HANDLE. Check the
             // pinned handle before classifying so a scan racing process exit
             // sees ProcessExited and aborts instead of skipping the chunk.
             self.ensure_alive()?;
-            // Wine can report ERROR_PARTIAL_COPY without setting the byte
-            // count. A region query can still prove the readable prefix when
-            // the request crosses the end of that region.
-            let transferred = if code == ERROR_PARTIAL_COPY && transferred == 0 {
-                match self.readable_region_prefix(address, buffer.len()) {
-                    Some(prefix) if prefix > 0 => {
-                        let mut recovered = 0;
-                        // SAFETY: the pinned handle and address are unchanged,
-                        // and the prefix was bounded by the original buffer.
-                        // The shorter request must succeed completely before
-                        // its count can be exposed as a copied prefix.
-                        let recovered_ok = unsafe {
-                            ReadProcessMemory(
-                                self.handle.as_handle(),
-                                address as *const c_void,
-                                buffer.as_mut_ptr().cast(),
-                                prefix,
-                                &mut recovered,
-                            )
-                        };
-                        if recovered_ok != 0 && recovered == prefix {
-                            recovered
-                        } else {
-                            transferred
-                        }
-                    }
-                    _ => transferred,
-                }
-            } else {
-                transferred
-            };
-            return Err(partial_transfer_error(code, transferred, buffer.len()));
         }
-        Ok(transferred)
-    }
-
-    fn readable_region_prefix(&self, address: usize, requested: usize) -> Option<usize> {
-        // SAFETY: all-zero is a valid initial MEMORY_BASIC_INFORMATION value.
-        let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-        // SAFETY: the pinned handle is valid and `info` is writable for its
-        // declared size. Failure retains the original transfer error.
-        let written = unsafe {
-            VirtualQueryEx(
-                self.handle.as_handle(),
-                address as *const c_void,
-                &mut info,
-                size_of::<MEMORY_BASIC_INFORMATION>(),
-            )
-        };
-        if written == 0 || info.State != MEM_COMMIT {
-            return None;
-        }
-        let base = info.BaseAddress as usize;
-        let offset = address.checked_sub(base)?;
-        let available = info.RegionSize.checked_sub(offset)?;
-        if available < requested && page_to_protection(info.Protect).is_readable() {
-            Some(available)
-        } else {
-            None
-        }
+        result
     }
 
     /// Writes up to `buffer.len()` bytes starting at `address`.
@@ -341,8 +286,8 @@ impl ProcessHandle {
     /// # Errors
     ///
     /// Returns an error when the address cannot be represented on this host or
-    /// when `WriteProcessMemory` fails. A failure that copied a prefix of the
-    /// range exposes the count through [`Error::transferred`].
+    /// when the process-memory write fails. A failure that copied a prefix of
+    /// the range exposes the count through [`Error::transferred`].
     pub fn write(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
         if buffer.is_empty() {
             return Ok(0);
@@ -356,27 +301,14 @@ impl ProcessHandle {
     /// (or unwind) between the protection change and its restoration.
     fn write_unprofiled(&self, address: u64, buffer: &[u8]) -> Result<usize, Error> {
         let address = checked_address(address, buffer.len())?;
-        let mut transferred = 0;
-        // SAFETY: the process handle is valid, `address` names a range of
-        // `buffer.len()` bytes, and `buffer` is valid for reads of that size.
-        let succeeded = unsafe {
-            WriteProcessMemory(
-                self.handle.as_handle(),
-                address as *const c_void,
-                buffer.as_ptr().cast(),
-                buffer.len(),
-                &mut transferred,
-            )
-        };
-        if succeeded == 0 {
-            let code = last_error_code();
+        let result = backend::write_process_memory(self.handle.as_handle(), address, buffer);
+        if result.is_err() {
             // See `read`: a short failed write after process exit reports
             // ERROR_PARTIAL_COPY, which must not be mistaken for an ordinary
             // unmapped range.
             self.ensure_alive()?;
-            return Err(partial_transfer_error(code, transferred, buffer.len()));
         }
-        Ok(transferred)
+        result
     }
 
     /// Writes `buffer` at `address`, temporarily making every page covering the
@@ -384,8 +316,8 @@ impl ProcessHandle {
     /// protection.
     ///
     /// Each page is protected individually with `PAGE_EXECUTE_READWRITE`, and
-    /// the exact previous protection returned by `VirtualProtectEx` is retained
-    /// for that page. This avoids relying on the single first-page value that a
+    /// the exact previous raw protection returned by the selected backend is
+    /// retained for that page. This avoids relying on the single first-page value that a
     /// multi-page protection change returns, which would be wrong when pages
     /// have different protections. Restoration is attempted for every page that
     /// was changed, even when one restore fails.
@@ -446,20 +378,14 @@ impl ProcessHandle {
             // therefore cannot bypass the restore path.
             let page = first_page + index * page_size;
             let mut previous: PAGE_PROTECTION_FLAGS = 0;
-            // SAFETY: `page` is a page-aligned address inside a committed range
-            // validated by `ensure_range_committed`, `page_size` is the system
-            // page size, and `previous` is valid for one value.
-            let succeeded = unsafe {
-                VirtualProtectEx(
-                    self.handle.as_handle(),
-                    page as *const c_void,
-                    page_size,
-                    PAGE_EXECUTE_READWRITE,
-                    &mut previous,
-                )
-            };
-            if succeeded == 0 {
-                let failure = protect_failure_value(page as u64, page_size, last_error());
+            if let Err(source) = backend::virtual_protect_ex(
+                self.handle.as_handle(),
+                page,
+                page_size,
+                PAGE_EXECUTE_READWRITE,
+                &mut previous,
+            ) {
+                let failure = protect_failure_value(page as u64, page_size, source);
                 let (restore, additional_restore_failures) =
                     self.restore_pages(&changed, page_size);
                 return Err(match restore {
@@ -506,23 +432,17 @@ impl ProcessHandle {
         let mut additional = 0;
         for &(page, previous) in pages.iter().rev() {
             let mut ignored: PAGE_PROTECTION_FLAGS = 0;
-            // SAFETY: every entry was successfully protected by `write_code`,
-            // so `page` is page-aligned committed memory and `previous` is the
-            // exact protection the OS returned for it.
-            let succeeded = unsafe {
-                VirtualProtectEx(
-                    self.handle.as_handle(),
-                    page as *const c_void,
-                    page_size,
-                    previous,
-                    &mut ignored,
-                )
-            };
-            if succeeded == 0 {
+            if let Err(source) = backend::virtual_protect_ex(
+                self.handle.as_handle(),
+                page,
+                page_size,
+                previous,
+                &mut ignored,
+            ) {
                 let failure = RestoreFailure {
                     address: page as u64,
                     len: page_size,
-                    source: Box::new(last_error()),
+                    source: Box::new(source),
                 };
                 if first.is_none() {
                     first = Some(failure);
@@ -542,18 +462,10 @@ impl ProcessHandle {
             // SAFETY: MEMORY_BASIC_INFORMATION is a plain-old-data Win32
             // struct; all-zero is a valid initial value.
             let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-            // SAFETY: the handle is valid and `info` is writable for the given
-            // size. `current` is a candidate user-mode address.
-            let written = unsafe {
-                VirtualQueryEx(
-                    self.handle.as_handle(),
-                    current as *const c_void,
-                    &mut info,
-                    size_of::<MEMORY_BASIC_INFORMATION>(),
-                )
-            };
-            if written == 0 {
-                return Err(protect_failure(current as u64, end - current, last_error()));
+            if let Err(source) =
+                backend::virtual_query_ex(self.handle.as_handle(), current, &mut info)
+            {
+                return Err(protect_failure(current as u64, end - current, source));
             }
             if info.State != MEM_COMMIT {
                 return Err(protect_failure(
@@ -594,9 +506,8 @@ impl ProcessHandle {
     /// means the process has exited; it does not inspect the exit code.
     #[must_use]
     pub fn is_alive(&self) -> bool {
-        // SAFETY: the handle is owned by `self` and valid for the call.
-        let result = unsafe { WaitForSingleObject(self.handle.as_handle(), 0) };
-        result == WAIT_TIMEOUT
+        backend::wait_for_single_object(self.handle.as_handle(), 0)
+            .is_ok_and(|result| result == WAIT_TIMEOUT)
     }
 
     /// Waits for the process to exit.
@@ -610,12 +521,14 @@ impl ProcessHandle {
     /// Returns an error when `WaitForSingleObject` fails.
     pub fn wait_for_exit(&self, timeout: Option<Duration>) -> Result<bool, Error> {
         let millis = timeout_millis(timeout);
-        // SAFETY: the handle is owned by `self` and valid for the call.
-        let result = unsafe { WaitForSingleObject(self.handle.as_handle(), millis) };
-        match result {
+        match backend::wait_for_single_object(self.handle.as_handle(), millis)? {
             WAIT_OBJECT_0 => Ok(true),
             WAIT_TIMEOUT => Ok(false),
-            _ => Err(last_error()),
+            _ => Err(Error::new(
+                ErrorKind::Other,
+                None,
+                "the process wait returned an unexpected status",
+            )),
         }
     }
 
@@ -670,28 +583,19 @@ impl ProcessHandle {
             // SAFETY: MEMORY_BASIC_INFORMATION is a plain-old-data Win32 struct;
             // all-zero is a valid initial value.
             let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-            // SAFETY: the handle is valid and `info` is writable for the given
-            // size. `address` is a candidate user-mode address.
-            let written = unsafe {
-                VirtualQueryEx(
-                    self.handle.as_handle(),
-                    address as *const c_void,
-                    &mut info,
-                    size_of::<MEMORY_BASIC_INFORMATION>(),
-                )
-            };
-            if written == 0 {
-                let code = last_error_code();
-                if code == ERROR_INVALID_PARAMETER {
+            if let Err(error) =
+                backend::virtual_query_ex(self.handle.as_handle(), address, &mut info)
+            {
+                if error.raw_code() == Some(ERROR_INVALID_PARAMETER as i32) {
                     // At the end of the address space Windows reports
                     // ERROR_INVALID_PARAMETER. An immediate failure is a real
                     // error, not an empty region list.
                     if address == 0 {
-                        return Err(win_error(code));
+                        return Err(error);
                     }
                     break;
                 }
-                return Err(win_error(code));
+                return Err(error);
             }
 
             let base = info.BaseAddress as usize;
@@ -701,9 +605,19 @@ impl ProcessHandle {
                     "VirtualQueryEx returned a zero-sized region".to_owned(),
                 ));
             }
-            let next = base
-                .checked_add(size)
-                .ok_or_else(|| Error::malformed("VirtualQueryEx returned a wrapping region"))?;
+            // The direct i686 backend reports the top region from the 64-bit
+            // view, so its end can overflow a 32-bit `usize`. Only a range
+            // that holds no committed memory may end the walk that way; a
+            // wrapping committed region would be silently truncated.
+            let next = match base.checked_add(size) {
+                Some(next) => next,
+                None if info.State != MEM_COMMIT => break,
+                None => {
+                    return Err(Error::malformed(
+                        "VirtualQueryEx returned a wrapping committed region",
+                    ));
+                }
+            };
 
             if info.State == MEM_COMMIT {
                 let base64 = base as u64;
@@ -747,10 +661,11 @@ impl ProcessHandle {
 
     /// Enumerates the modules loaded by the process.
     ///
-    /// The module list is read through the pinned process handle with
-    /// `EnumProcessModulesEx`, so PID reuse cannot redirect the query to a
-    /// different process. A snapshot that changes while it is being copied is
-    /// retried a bounded number of times.
+    /// The module list is read through the pinned process handle. The standard
+    /// backend uses `EnumProcessModulesEx`; the direct backend scans image
+    /// regions with `NtQueryVirtualMemory`. PID reuse cannot redirect either
+    /// query. A snapshot that changes while it is being copied is retried a
+    /// bounded number of times.
     ///
     /// # Errors
     ///
@@ -852,150 +767,18 @@ impl ProcessHandle {
             ));
         };
         let mut old_protection: PAGE_PROTECTION_FLAGS = 0;
-        // SAFETY: the handle is valid and the address/length pair passed the
-        // checked conversion above. The out pointer is valid for one value.
-        let succeeded = unsafe {
-            VirtualProtectEx(
-                self.handle.as_handle(),
-                address as *const c_void,
-                len,
-                new_protection,
-                &mut old_protection,
-            )
-        };
-        if succeeded == 0 {
-            return Err(last_error());
-        }
+        backend::virtual_protect_ex(
+            self.handle.as_handle(),
+            address,
+            len,
+            new_protection,
+            &mut old_protection,
+        )?;
         Ok(page_to_protection(old_protection))
     }
 
     fn modules_once(&self) -> Result<Vec<RawModule>, Error> {
-        let mut required = 0u32;
-        // SAFETY: the process handle is valid. Passing a null buffer with zero
-        // size asks EnumProcessModulesEx for the required buffer size.
-        let succeeded = unsafe {
-            EnumProcessModulesEx(
-                self.handle.as_handle(),
-                ptr::null_mut(),
-                0,
-                &mut required,
-                LIST_MODULES_ALL,
-            )
-        };
-        if succeeded == 0 {
-            return Err(last_error());
-        }
-        if required == 0 {
-            return Ok(Vec::new());
-        }
-
-        let mut capacity = required;
-        let mut path_buffer = vec![0u16; 32_768];
-        for _ in 0..MAX_MODULE_ATTEMPTS {
-            let slots = (capacity as usize / size_of::<HMODULE>()).max(1);
-            let mut buffer = vec![ptr::null_mut(); slots];
-            let mut returned = 0u32;
-            let buffer_bytes = slots * size_of::<HMODULE>();
-            // SAFETY: the process handle is valid, `buffer` holds `slots`
-            // module handles, and its byte length is `buffer_bytes`.
-            let succeeded = unsafe {
-                EnumProcessModulesEx(
-                    self.handle.as_handle(),
-                    buffer.as_mut_ptr(),
-                    buffer_bytes as u32,
-                    &mut returned,
-                    LIST_MODULES_ALL,
-                )
-            };
-            if succeeded == 0 {
-                return Err(last_error());
-            }
-            if returned as usize > buffer_bytes {
-                capacity = returned;
-                continue;
-            }
-            buffer.truncate(returned as usize / size_of::<HMODULE>());
-
-            let mut modules = Vec::with_capacity(buffer.len());
-            for module in buffer {
-                modules.push(self.module_from_handle(module, &mut path_buffer)?);
-            }
-            modules.sort_by(|left, right| {
-                left.base
-                    .cmp(&right.base)
-                    .then_with(|| left.name.cmp(&right.name))
-            });
-            return Ok(modules);
-        }
-
-        Err(Error::new(
-            ErrorKind::Other,
-            None,
-            "the module list kept changing while it was enumerated".to_owned(),
-        ))
-    }
-
-    fn module_from_handle(
-        &self,
-        module: HMODULE,
-        path_buffer: &mut [u16],
-    ) -> Result<RawModule, Error> {
-        // SAFETY: MODULEINFO is plain-old-data and zero is a valid initial
-        // value. The handle and module handle come from the same live process.
-        let mut info: MODULEINFO = unsafe { zeroed() };
-        // SAFETY: the process handle is valid and `info` is writable for the
-        // given size.
-        let succeeded = unsafe {
-            GetModuleInformation(
-                self.handle.as_handle(),
-                module,
-                &mut info,
-                size_of::<MODULEINFO>() as u32,
-            )
-        };
-        if succeeded == 0 {
-            return Err(module_error(last_error_code()));
-        }
-
-        // SAFETY: the process and module handles are valid; the buffer is
-        // writable for `path_buffer.len()` UTF-16 code units.
-        let length = unsafe {
-            GetModuleFileNameExW(
-                self.handle.as_handle(),
-                module,
-                path_buffer.as_mut_ptr(),
-                path_buffer.len() as u32,
-            )
-        };
-        if length == 0 {
-            let code = last_error_code();
-            return Err(if code == 0 {
-                Error::malformed("GetModuleFileNameExW returned an empty module path")
-            } else {
-                module_error(code)
-            });
-        }
-        if length as usize >= path_buffer.len() {
-            return Err(Error::malformed(
-                "GetModuleFileNameExW truncated a module path longer than 32767 UTF-16 code units",
-            ));
-        }
-        let path = PathBuf::from(wide_to_os_string(&path_buffer[..length as usize]));
-
-        let base = info.lpBaseOfDll as usize as u64;
-        let size = u64::from(info.SizeOfImage);
-        let mappings = if size == 0 {
-            Vec::new()
-        } else {
-            vec![(base, base.saturating_add(size))]
-        };
-        Ok(RawModule {
-            name: file_name(&path),
-            path,
-            base,
-            size,
-            mappings,
-        })
+        backend::modules_once(self.handle.as_handle())
     }
 
     fn ensure_alive(&self) -> Result<(), Error> {
@@ -1019,9 +802,10 @@ impl ProcessHandle {
 /// bounded number of retries.
 pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
     profile_scope!("processes");
+    ensure_backend_supported()?;
     let mut attempt = 0;
     loop {
-        match process_snapshot() {
+        match backend::process_snapshot() {
             Ok(processes) => return Ok(processes),
             Err(error)
                 if is_retryable_process_error(&error) && attempt + 1 < MAX_PROCESS_ATTEMPTS =>
@@ -1033,69 +817,6 @@ pub fn processes() -> Result<Vec<RawProcessInfo>, Error> {
     }
 }
 
-fn process_snapshot() -> Result<Vec<RawProcessInfo>, Error> {
-    // SAFETY: CreateToolhelp32Snapshot has no pointer preconditions. The
-    // returned handle is checked and owned on success.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
-        return Err(last_error());
-    }
-    let snapshot = OwnedHandle::new(snapshot);
-
-    // SAFETY: PROCESSENTRY32W is plain-old-data and zero is valid.
-    let mut entry: PROCESSENTRY32W = unsafe { zeroed() };
-    entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-    // SAFETY: the snapshot handle is valid and `entry` is writable.
-    if unsafe { Process32FirstW(snapshot.as_handle(), &mut entry) } == 0 {
-        let error = last_error();
-        return if error.raw_code() == Some(ERROR_NO_MORE_FILES as i32) {
-            Ok(Vec::new())
-        } else {
-            Err(error)
-        };
-    }
-
-    let mut processes = Vec::new();
-    let mut path_buffer = vec![0u16; 32_768];
-    loop {
-        let pid = entry.th32ProcessID;
-        if pid != 0 {
-            let metadata = limited_process_metadata(pid, &mut path_buffer);
-            // Prefer the executable path's file name so the name and path are
-            // derived from one process instance; fall back to the snapshot name.
-            let name = metadata
-                .exe_path
-                .as_deref()
-                .map(file_name)
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| wide_to_string(&entry.szExeFile));
-            if !name.is_empty() || metadata.exe_path.is_some() {
-                processes.push(RawProcessInfo {
-                    pid,
-                    name,
-                    exe_path: metadata.exe_path,
-                    start_time: metadata.start_time,
-                });
-            }
-        }
-
-        // SAFETY: PROCESSENTRY32W is plain-old-data and zero is valid.
-        entry = unsafe { zeroed() };
-        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        // SAFETY: the snapshot handle is valid and `entry` is writable.
-        if unsafe { Process32NextW(snapshot.as_handle(), &mut entry) } == 0 {
-            let code = last_error_code();
-            if code == ERROR_NO_MORE_FILES {
-                break;
-            }
-            return Err(win_error(code));
-        }
-    }
-
-    processes.sort_by_key(|process| process.pid);
-    Ok(processes)
-}
-
 /// Metadata queried with a short-lived limited-rights handle during process
 /// enumeration. A failed query leaves the field `None`; it does not fail the
 /// enumeration.
@@ -1103,49 +824,6 @@ fn process_snapshot() -> Result<Vec<RawProcessInfo>, Error> {
 struct ProcessMetadata {
     exe_path: Option<PathBuf>,
     start_time: Option<u64>,
-}
-
-fn limited_process_metadata(pid: u32, buffer: &mut [u16]) -> ProcessMetadata {
-    // SAFETY: OpenProcess has no pointer preconditions.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        return ProcessMetadata::default();
-    }
-    let handle = OwnedHandle::new(handle);
-    ProcessMetadata {
-        exe_path: query_image_path_with_buffer(handle.as_handle(), buffer)
-            .ok()
-            .flatten(),
-        start_time: process_creation_time(handle.as_handle()).ok(),
-    }
-}
-
-/// Returns a process's creation time in 100-nanosecond intervals since 1601.
-fn process_creation_time(handle: HANDLE) -> Result<u64, Error> {
-    let mut creation = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut exit = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut kernel = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut user = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    // SAFETY: the process handle is valid and all four output pointers are
-    // writable for one FILETIME value.
-    let succeeded =
-        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
-    if succeeded == 0 {
-        return Err(last_error());
-    }
-    Ok((u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
 }
 
 fn query_image_path(handle: HANDLE) -> Result<Option<PathBuf>, Error> {
@@ -1171,26 +849,7 @@ fn query_image_path_with_buffer(
     handle: HANDLE,
     buffer: &mut [u16],
 ) -> Result<Option<PathBuf>, Error> {
-    let mut length = buffer.len() as u32;
-    // SAFETY: the handle was opened for query access, the buffer is writable
-    // for `length` UTF-16 units, and `length` is a valid in/out size.
-    let succeeded = unsafe {
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut length)
-    };
-    if succeeded == 0 {
-        return Err(last_error());
-    }
-    if length == 0 {
-        return Ok(None);
-    }
-    if length as usize >= buffer.len() {
-        return Err(Error::malformed(
-            "QueryFullProcessImageNameW returned an unterminated path".to_owned(),
-        ));
-    }
-    Ok(Some(PathBuf::from(wide_to_os_string(
-        &buffer[..length as usize],
-    ))))
+    backend::query_image_path_with_buffer(handle, buffer)
 }
 
 /// Enables the current process's `SeDebugPrivilege`.
@@ -1205,59 +864,8 @@ fn query_image_path_with_buffer(
 /// Returns [`ErrorKind::PermissionDenied`] when the privilege is not assigned,
 /// and other Win32 errors for token failures.
 pub fn enable_debug_privilege() -> Result<(), Error> {
-    let mut token: HANDLE = ptr::null_mut();
-    // SAFETY: GetCurrentProcess returns a valid pseudo-handle and `token` is
-    // writable; ownership of the returned token handle is transferred to
-    // `OwnedHandle` on success.
-    let opened = unsafe {
-        OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-            &mut token,
-        )
-    };
-    if opened == 0 {
-        return Err(last_error());
-    }
-    let token = OwnedHandle::new(token);
-
-    // SAFETY: LUID is plain-old-data and zero is a valid initial value.
-    let mut luid = unsafe { zeroed() };
-    // SAFETY: SE_DEBUG_NAME is a valid static UTF-16 string and `luid` is
-    // writable. A null system name means the local system.
-    let found = unsafe { LookupPrivilegeValueW(ptr::null(), SE_DEBUG_NAME, &mut luid) };
-    if found == 0 {
-        return Err(last_error());
-    }
-
-    // SAFETY: TOKEN_PRIVILEGES is plain-old-data and zero is valid.
-    let mut privileges: TOKEN_PRIVILEGES = unsafe { zeroed() };
-    privileges.PrivilegeCount = 1;
-    privileges.Privileges[0].Luid = luid;
-    privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-
-    // SAFETY: the token handle is valid, `privileges` describes one entry, and
-    // null previous-state pointers are allowed with a zero buffer length.
-    let changed = unsafe {
-        AdjustTokenPrivileges(
-            token.as_handle(),
-            0,
-            &privileges,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
-    if changed == 0 {
-        return Err(last_error());
-    }
-    // AdjustTokenPrivileges can report success even when the privilege was not
-    // assigned to the token.
-    let code = last_error_code();
-    if code == ERROR_NOT_ALL_ASSIGNED {
-        return Err(win_error_with_kind(code, ErrorKind::PermissionDenied));
-    }
-    Ok(())
+    ensure_backend_supported()?;
+    backend::enable_debug_privilege()
 }
 
 fn is_retryable_process_error(error: &Error) -> bool {
@@ -1280,6 +888,11 @@ fn is_retryable_module_error(error: &Error) -> bool {
 ///
 /// `ERROR_INVALID_HANDLE` from `GetModuleInformation`/`GetModuleFileNameExW`
 /// means the module disappeared, not that the process exited.
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 fn module_error(code: u32) -> Error {
     if code == ERROR_INVALID_HANDLE {
         win_error_with_kind(code, ErrorKind::NotFound)
@@ -1303,18 +916,90 @@ fn module_contains(module: &RawModule, address: u64) -> bool {
 ///
 /// Windows paths can contain unpaired surrogates; keeping them as WTF-16 lets
 /// `PathBuf` name the actual file instead of a replacement-character path.
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 fn wide_end(wide: &[u16]) -> usize {
     wide.iter()
         .position(|unit| *unit == 0)
         .unwrap_or(wide.len())
 }
 
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 fn wide_to_os_string(wide: &[u16]) -> OsString {
     OsString::from_wide(&wide[..wide_end(wide)])
 }
 
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 fn wide_to_string(wide: &[u16]) -> String {
     String::from_utf16_lossy(&wide[..wide_end(wide)])
+}
+
+#[cfg(all(
+    feature = "windows-direct-syscalls",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+fn ascii_lowercase(unit: u16) -> u16 {
+    if (b'A' as u16..=b'Z' as u16).contains(&unit) {
+        unit + 32
+    } else {
+        unit
+    }
+}
+
+#[cfg(all(
+    feature = "windows-direct-syscalls",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+fn nt_path_from_wide(path: &[u16], drives: &[(Vec<u16>, Vec<u16>)]) -> Result<PathBuf, Error> {
+    const NT_DOS_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, b'\\' as u16];
+    const VERBATIM_PREFIX: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
+    if let Some(path) = path.strip_prefix(&NT_DOS_PREFIX) {
+        return Ok(PathBuf::from(OsString::from_wide(path)));
+    }
+    if let Some(path) = path.strip_prefix(&VERBATIM_PREFIX) {
+        return Ok(PathBuf::from(OsString::from_wide(path)));
+    }
+    if path.len() >= 2
+        && ((b'A' as u16..=b'Z' as u16).contains(&path[0])
+            || (b'a' as u16..=b'z' as u16).contains(&path[0]))
+        && path[1] == b':' as u16
+    {
+        return Ok(PathBuf::from(OsString::from_wide(path)));
+    }
+    for (device, drive) in drives {
+        // The device name must end at a path separator: `\Device\HarddiskVolume1`
+        // is a text prefix of `\Device\HarddiskVolume10` but names another volume.
+        if path.len() >= device.len()
+            && (path.len() == device.len() || path[device.len()] == b'\\' as u16)
+            && path[..device.len()]
+                .iter()
+                .zip(device)
+                .all(|(left, right)| ascii_lowercase(*left) == ascii_lowercase(*right))
+        {
+            let mut converted = drive.clone();
+            converted.extend_from_slice(&path[device.len()..]);
+            return Ok(PathBuf::from(OsString::from_wide(&converted)));
+        }
+    }
+    Err(Error::new(
+        ErrorKind::Unsupported,
+        None,
+        format!(
+            "module path {} has no local Win32 drive mapping",
+            String::from_utf16_lossy(path)
+        ),
+    ))
 }
 
 fn checked_address(address: u64, len: usize) -> Result<usize, Error> {
@@ -1334,13 +1019,14 @@ fn invalid_address(address: u64, len: usize) -> Error {
 }
 
 fn system_page_size() -> Result<usize, CodeWriteError> {
-    // SAFETY: SYSTEM_INFO is a plain-old-data Win32 struct; all-zero is a valid
-    // initial value.
-    let mut info: SYSTEM_INFO = unsafe { zeroed() };
-    // SAFETY: GetSystemInfo writes a SYSTEM_INFO to the provided pointer and
-    // has no other preconditions.
-    unsafe { GetSystemInfo(&mut info) };
-    let page_size = info.dwPageSize as usize;
+    let info = backend::system_info().map_err(|source| {
+        CodeWriteError::Failed(CodeWriteFailure::Protect {
+            address: 0,
+            len: 0,
+            source: Box::new(source),
+        })
+    })?;
+    let page_size = info.page_size as usize;
     if page_size == 0 || !page_size.is_power_of_two() {
         return Err(CodeWriteError::Failed(CodeWriteFailure::Protect {
             address: 0,
@@ -1358,6 +1044,11 @@ fn system_page_size() -> Result<usize, CodeWriteError> {
 /// `IsWow64Process` cannot recognize 32-bit ARM processes on ARM64 Windows, so
 /// the machine pair is authoritative here. A 64-bit process may report
 /// `IMAGE_FILE_MACHINE_UNKNOWN`; its width then follows the native machine.
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64")),
+    test
+))]
 fn pointer_width_from_machines(process_machine: u16, native_machine: u16) -> PointerWidth {
     match process_machine {
         IMAGE_FILE_MACHINE_I386 | IMAGE_FILE_MACHINE_ARMNT => PointerWidth::Bits32,
@@ -1475,25 +1166,21 @@ impl ProcessHandle {
             )
         })?;
         let address = local_hint_pointer(hint)?;
-        // SAFETY: the pinned handle names the target and the kernel validates
-        // the request; the returned mapping is released exactly once through
-        // `free`.
-        let base = unsafe {
-            VirtualAllocEx(
-                self.handle.as_handle(),
-                address,
-                size,
-                MEM_COMMIT | MEM_RESERVE,
-                page,
-            )
-        };
-        if base.is_null() {
-            let code = last_error_code();
-            if hint.is_some() && code == ERROR_INVALID_ADDRESS {
-                return Ok(None);
+        let base = match backend::virtual_alloc_ex(
+            self.handle.as_handle(),
+            address,
+            size,
+            MEM_COMMIT | MEM_RESERVE,
+            page,
+        ) {
+            Ok(base) => base,
+            Err(error) => {
+                if hint.is_some() && error.raw_code() == Some(ERROR_INVALID_ADDRESS as i32) {
+                    return Ok(None);
+                }
+                return Err(error);
             }
-            return Err(win_error(code));
-        }
+        };
         let base = base as usize as u64;
         if let Some(hint) = hint
             && base != hint
@@ -1502,11 +1189,12 @@ impl ProcessHandle {
             // allocation granularity; that is not the exact claim the
             // caller asked for. Release it and report the hint as
             // unavailable.
-            // SAFETY: the mapping was just returned above and is
-            // released exactly once here.
-            unsafe {
-                VirtualFreeEx(self.handle.as_handle(), base as *mut c_void, 0, MEM_RELEASE);
-            }
+            let _ = backend::virtual_free_ex(
+                self.handle.as_handle(),
+                base as *mut c_void,
+                0,
+                MEM_RELEASE,
+            );
             return Ok(None);
         }
         Ok(Some(base))
@@ -1530,12 +1218,7 @@ impl ProcessHandle {
                 "the allocation address does not fit this process",
             )
         })? as *mut c_void;
-        // SAFETY: `base` came from `allocate` on this pinned handle and is
-        // released exactly once; `MEM_RELEASE` takes a zero size.
-        let ok = unsafe { VirtualFreeEx(self.handle.as_handle(), address, 0, MEM_RELEASE) };
-        if ok == 0 {
-            return Err(win_error(last_error_code()));
-        }
+        backend::virtual_free_ex(self.handle.as_handle(), address, 0, MEM_RELEASE)?;
         Ok(())
     }
 }
@@ -1555,36 +1238,39 @@ fn local_hint_pointer(hint: Option<u64>) -> Result<*const c_void, Error> {
 }
 
 /// The size of one memory page in bytes.
-#[must_use]
-pub fn page_size() -> u64 {
-    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
-    let mut info: SYSTEM_INFO = unsafe { zeroed() };
-    // SAFETY: `info` is a writable exact-size out parameter.
-    unsafe { GetSystemInfo(&raw mut info) };
-    u64::from(info.dwPageSize.max(0x1000))
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::Unsupported`] when the selected direct backend cannot
+/// initialize, or the operating-system query error.
+pub fn page_size() -> Result<u64, Error> {
+    ensure_backend_supported()?;
+    Ok(u64::from(backend::system_info()?.page_size.max(0x1000)))
 }
 
 /// The granularity that allocation hints are aligned to.
-#[must_use]
-pub fn allocation_granularity() -> u64 {
-    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
-    let mut info: SYSTEM_INFO = unsafe { zeroed() };
-    // SAFETY: `info` is a writable exact-size out parameter.
-    unsafe { GetSystemInfo(&raw mut info) };
-    u64::from(info.dwAllocationGranularity.max(0x1000))
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::Unsupported`] when the selected direct backend cannot
+/// initialize, or the operating-system query error.
+pub fn allocation_granularity() -> Result<u64, Error> {
+    ensure_backend_supported()?;
+    Ok(u64::from(
+        backend::system_info()?.allocation_granularity.max(0x1000),
+    ))
 }
 
 /// The lowest and first-invalid user-space addresses of this process.
-#[must_use]
-pub fn application_range() -> (u64, u64) {
-    // SAFETY: an all-zero `SYSTEM_INFO` is a valid out parameter.
-    let mut info: SYSTEM_INFO = unsafe { zeroed() };
-    // SAFETY: `info` is a writable exact-size out parameter.
-    unsafe { GetSystemInfo(&raw mut info) };
-    (
-        info.lpMinimumApplicationAddress as usize as u64,
-        info.lpMaximumApplicationAddress as usize as u64,
-    )
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::Unsupported`] when the selected direct backend cannot
+/// initialize, or the operating-system query error.
+pub fn application_range() -> Result<(u64, u64), Error> {
+    ensure_backend_supported()?;
+    let info = backend::system_info()?;
+    Ok((info.minimum_address, info.maximum_address))
 }
 
 /// Allocates memory in the current process, optionally at one exact hinted
@@ -1599,6 +1285,7 @@ pub fn allocate_local_at(
     size: usize,
     protection: Protection,
 ) -> Result<Option<u64>, Error> {
+    ensure_backend_supported()?;
     let page = protection_to_page(protection).ok_or_else(|| {
         Error::new(
             ErrorKind::InvalidProtection,
@@ -1607,17 +1294,15 @@ pub fn allocate_local_at(
         )
     })?;
     let address = local_hint_pointer(hint)?;
-    // SAFETY: VirtualAlloc validates the requested range; a non-null hint is
-    // an exact placement request and the returned mapping is released exactly
-    // once through `free_local`.
-    let base = unsafe { VirtualAlloc(address, size, MEM_COMMIT | MEM_RESERVE, page) };
-    if base.is_null() {
-        let code = last_error_code();
-        if hint.is_some() && code == ERROR_INVALID_ADDRESS {
-            return Ok(None);
+    let base = match backend::virtual_alloc(address, size, MEM_COMMIT | MEM_RESERVE, page) {
+        Ok(base) => base,
+        Err(error) => {
+            if hint.is_some() && error.raw_code() == Some(ERROR_INVALID_ADDRESS as i32) {
+                return Ok(None);
+            }
+            return Err(error);
         }
-        return Err(win_error(code));
-    }
+    };
     let base = base as usize as u64;
     if let Some(hint) = hint
         && base != hint
@@ -1625,9 +1310,7 @@ pub fn allocate_local_at(
         // `VirtualAlloc` rounds unaligned hints down to the allocation
         // granularity; that is not the exact claim the caller asked for.
         // Release it and report the hint as unavailable.
-        // SAFETY: the mapping was just returned above and is released
-        // exactly once here.
-        unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
+        let _ = backend::virtual_free(base as *mut c_void, 0, MEM_RELEASE);
         return Ok(None);
     }
     Ok(Some(base))
@@ -1643,6 +1326,7 @@ pub fn allocate_local_at(
 /// Returns the classified operating-system error when the range cannot be
 /// released.
 pub fn free_local(base: u64, _size: usize) -> Result<(), Error> {
+    ensure_backend_supported()?;
     let address = usize::try_from(base).map_err(|_| {
         Error::new(
             ErrorKind::InvalidAddress,
@@ -1650,12 +1334,7 @@ pub fn free_local(base: u64, _size: usize) -> Result<(), Error> {
             "the allocation address does not fit this process",
         )
     })? as *mut c_void;
-    // SAFETY: the mapping came from `allocate_local_at` and is released exactly
-    // once; `MEM_RELEASE` takes a zero size.
-    let ok = unsafe { VirtualFree(address, 0, MEM_RELEASE) };
-    if ok == 0 {
-        return Err(win_error(last_error_code()));
-    }
+    backend::virtual_free(address, 0, MEM_RELEASE)?;
     Ok(())
 }
 
@@ -1674,6 +1353,21 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
             "the protection cannot be applied",
         )
     })?;
+    protect_local_raw(base, size, page).map(page_to_protection)
+}
+
+/// Changes local protection to raw Windows flags and returns the exact previous
+/// raw flags for the first page.
+///
+/// This is the scoped-write mechanism used by `memdiver-local`; most callers
+/// should use [`protect_local`] instead. The caller must supply a valid raw
+/// Windows protection value.
+pub fn protect_local_raw(
+    base: u64,
+    size: usize,
+    protection: PAGE_PROTECTION_FLAGS,
+) -> Result<PAGE_PROTECTION_FLAGS, Error> {
+    ensure_backend_supported()?;
     let address = usize::try_from(base).map_err(|_| {
         Error::new(
             ErrorKind::InvalidAddress,
@@ -1682,14 +1376,121 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
         )
     })?;
     let mut previous = 0;
-    // SAFETY: the range lies in this process's address space and VirtualProtect
-    // only changes protection flags.
-    let changed =
-        unsafe { VirtualProtect(address as *const c_void, size, page, &raw mut previous) };
-    if changed == 0 {
-        return Err(win_error(last_error_code()));
+    backend::virtual_protect(address, size, protection, &mut previous)?;
+    Ok(previous)
+}
+
+/// Reads bytes from the current process through the selected backend.
+pub fn read_local(address: u64, buffer: &mut [u8]) -> Result<usize, Error> {
+    if buffer.is_empty() {
+        return Ok(0);
     }
-    Ok(page_to_protection(previous))
+    ensure_backend_supported()?;
+    let address = checked_address(address, buffer.len())?;
+    read_memory(backend::current_process(), address, buffer)
+}
+
+/// Writes bytes to the current process through the selected backend.
+pub fn write_local(address: u64, buffer: &[u8]) -> Result<usize, Error> {
+    if buffer.is_empty() {
+        return Ok(0);
+    }
+    ensure_backend_supported()?;
+    let address = checked_address(address, buffer.len())?;
+    backend::write_process_memory(backend::current_process(), address, buffer)
+}
+
+fn read_memory(handle: HANDLE, address: usize, buffer: &mut [u8]) -> Result<usize, Error> {
+    match backend::read_process_memory(handle, address, buffer) {
+        Ok(transferred) => Ok(transferred),
+        Err(error) => {
+            let transferred = error.transferred().unwrap_or(0);
+            // Wine can report ERROR_PARTIAL_COPY without setting the byte
+            // count. A region query can still prove the readable prefix when
+            // the request crosses the end of that region.
+            if error.raw_code() == Some(ERROR_PARTIAL_COPY as i32)
+                && transferred == 0
+                && let Some(prefix) = readable_region_prefix(handle, address, buffer.len())
+                && prefix > 0
+                && let Ok(recovered) =
+                    backend::read_process_memory(handle, address, &mut buffer[..prefix])
+                && recovered == prefix
+            {
+                return Err(partial_transfer_error(
+                    ERROR_PARTIAL_COPY,
+                    recovered,
+                    buffer.len(),
+                ));
+            }
+            Err(error)
+        }
+    }
+}
+
+fn readable_region_prefix(handle: HANDLE, address: usize, requested: usize) -> Option<usize> {
+    // SAFETY: all-zero is a valid initial MEMORY_BASIC_INFORMATION value.
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+    backend::virtual_query_ex(handle, address, &mut info).ok()?;
+    if info.State != MEM_COMMIT {
+        return None;
+    }
+    let base = info.BaseAddress as usize;
+    let offset = address.checked_sub(base)?;
+    let available = info.RegionSize.checked_sub(offset)?;
+    if available < requested && page_to_protection(info.Protect).is_readable() {
+        Some(available)
+    } else {
+        None
+    }
+}
+
+/// Returns the committed current-process region containing `address`.
+pub fn local_region(address: u64) -> Result<Option<RawRegion>, Error> {
+    Ok(local_query(address)?.as_ref().map(raw_region))
+}
+
+/// Returns the exact raw Windows protection of the committed current-process
+/// region containing `address`.
+///
+/// `memdiver-local`'s guarded copy needs the raw flags, which the semantic
+/// [`Protection`] type cannot round-trip. The result is `None` when `address`
+/// is not in committed memory or does not fit this process.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::Unsupported`] when the direct backend cannot
+/// initialize, and the classified operating-system error when the query fails.
+pub fn local_raw_protection(address: u64) -> Result<Option<PAGE_PROTECTION_FLAGS>, Error> {
+    Ok(local_query(address)?.map(|info| info.Protect))
+}
+
+fn local_query(address: u64) -> Result<Option<MEMORY_BASIC_INFORMATION>, Error> {
+    ensure_backend_supported()?;
+    let Ok(address) = usize::try_from(address) else {
+        return Ok(None);
+    };
+    // SAFETY: an all-zero MEMORY_BASIC_INFORMATION is a valid out parameter.
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+    match backend::virtual_query(address, &mut info) {
+        Ok(()) => {}
+        Err(error) if error.raw_code() == Some(ERROR_INVALID_PARAMETER as i32) => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    Ok((info.State == MEM_COMMIT).then_some(info))
+}
+
+fn raw_region(info: &MEMORY_BASIC_INFORMATION) -> RawRegion {
+    RawRegion {
+        base: info.BaseAddress as usize as u64,
+        size: info.RegionSize as u64,
+        protection: page_to_protection(info.Protect),
+        kind: match info.Type {
+            MEM_IMAGE => RegionKind::Image,
+            MEM_MAPPED => RegionKind::Mapped,
+            _ => RegionKind::Private,
+        },
+        path: None,
+    }
 }
 
 /// The committed regions of the current process.
@@ -1699,6 +1500,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
 /// Returns the classified operating-system error when the address space
 /// cannot be walked.
 pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
+    ensure_backend_supported()?;
     profile_scope!("local_regions");
     let mut regions = Vec::new();
     let mut cursor = 0usize;
@@ -1706,46 +1508,46 @@ pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
         // SAFETY: an all-zero `MEMORY_BASIC_INFORMATION` is a valid out
         // parameter for the query below.
         let mut info: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-        let written = unsafe {
-            VirtualQuery(
-                cursor as *const c_void,
-                &mut info,
-                size_of::<MEMORY_BASIC_INFORMATION>(),
-            )
-        };
-        if written < size_of::<MEMORY_BASIC_INFORMATION>() {
-            break;
+        match backend::virtual_query(cursor, &mut info) {
+            Ok(()) => {}
+            Err(error)
+                if error.raw_code() == Some(ERROR_INVALID_PARAMETER as i32) && cursor != 0 =>
+            {
+                break;
+            }
+            Err(error) => return Err(error),
         }
         let base = info.BaseAddress as usize;
         let size = info.RegionSize;
         if size == 0 {
-            break;
+            return Err(Error::malformed(
+                "VirtualQuery returned a zero-sized region",
+            ));
         }
         if info.State == MEM_COMMIT {
-            regions.push(RawRegion {
-                base: base as u64,
-                size: size as u64,
-                protection: page_to_protection(info.Protect),
-                kind: match info.Type {
-                    MEM_IMAGE => RegionKind::Image,
-                    MEM_MAPPED => RegionKind::Mapped,
-                    _ => RegionKind::Private,
-                },
-                path: None,
-            });
+            regions.push(raw_region(&info));
         }
         let next = match base.checked_add(size) {
             Some(next) if next > cursor => next,
-            _ => break,
+            None => break,
+            _ => {
+                return Err(Error::malformed(format!(
+                    "VirtualQuery made no forward progress at cursor {cursor:#x}: base {base:#x}, size {size:#x}"
+                )));
+            }
         };
         cursor = next;
     }
     Ok(regions)
 }
 
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64"))
+))]
 fn last_error_code() -> u32 {
     // SAFETY: GetLastError has no preconditions and reads thread-local state.
-    unsafe { GetLastError() }
+    unsafe { windows_sys::Win32::Foundation::GetLastError() }
 }
 
 /// Rejects module paths that would leave the local filesystem.
@@ -1787,6 +1589,10 @@ fn process_exited(pid: u32) -> Error {
     )
 }
 
+#[cfg(any(
+    not(feature = "windows-direct-syscalls"),
+    not(any(target_arch = "x86", target_arch = "x86_64"))
+))]
 fn last_error() -> Error {
     win_error(last_error_code())
 }
@@ -1870,15 +1676,28 @@ impl fmt::Debug for OwnedHandle {
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
-        // SAFETY: every OwnedHandle is constructed from a non-null handle that
-        // the caller transferred ownership of, and it is closed exactly once.
-        let _ = unsafe { CloseHandle(self.as_handle()) };
+        backend::close_handle(self.as_handle());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(
+        feature = "windows-direct-syscalls",
+        not(any(target_arch = "x86", target_arch = "x86_64"))
+    ))]
+    #[test]
+    fn direct_syscalls_fail_closed_on_unsupported_architectures() {
+        let error = initialize().expect_err("this architecture has no direct backend");
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        let error = ProcessHandle::open(std::process::id())
+            .expect_err("process opening must not fall back to Win32");
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        let error = page_size().expect_err("system queries must not fall back to Win32");
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+    }
 
     #[test]
     fn preserves_unpaired_surrogates_in_paths() {

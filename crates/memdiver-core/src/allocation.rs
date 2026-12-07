@@ -286,9 +286,13 @@ impl Process {
     ) -> Result<Allocation<'_>> {
         profile_scope!("Process::allocate_near");
         self.check_allocatable()?;
-        let size = rounded_size(self.pid, size, memdiver_sys::page_size())?;
-        let granularity = memdiver_sys::allocation_granularity();
-        let (minimum, maximum) = memdiver_sys::application_range();
+        let page =
+            memdiver_sys::page_size().map_err(|source| allocation_error(self.pid, size, source))?;
+        let size = rounded_size(self.pid, size, page)?;
+        let granularity = memdiver_sys::allocation_granularity()
+            .map_err(|source| allocation_error(self.pid, size, source))?;
+        let (minimum, maximum) = memdiver_sys::application_range()
+            .map_err(|source| allocation_error(self.pid, size, source))?;
         let window = NearWindow {
             pid: self.pid,
             target,
@@ -319,7 +323,9 @@ impl Process {
         protection: Protection,
     ) -> Result<Allocation<'_>> {
         self.check_allocatable()?;
-        let size = rounded_size(self.pid, size, memdiver_sys::page_size())?;
+        let page =
+            memdiver_sys::page_size().map_err(|source| allocation_error(self.pid, size, source))?;
+        let size = rounded_size(self.pid, size, page)?;
         let base = self
             .inner
             .allocate(hint, size, protection)
@@ -368,7 +374,8 @@ impl Process {
 pub fn allocate_local(size: usize, protection: Protection) -> Result<Allocation<'static>> {
     profile_scope!("allocate_local");
     let pid = std::process::id();
-    let size = rounded_size(pid, size, memdiver_sys::page_size())?;
+    let page = memdiver_sys::page_size().map_err(|source| allocation_error(pid, size, source))?;
+    let size = rounded_size(pid, size, page)?;
     let base = memdiver_sys::allocate_local_at(None, size, protection)
         .map_err(|source| allocation_error(pid, size, source))?
         .ok_or_else(|| Error::Allocate {
@@ -401,9 +408,12 @@ pub fn allocate_local_near(
 ) -> Result<Allocation<'static>> {
     profile_scope!("allocate_local_near");
     let pid = std::process::id();
-    let size = rounded_size(pid, size, memdiver_sys::page_size())?;
-    let granularity = memdiver_sys::allocation_granularity();
-    let (minimum, maximum) = memdiver_sys::application_range();
+    let page = memdiver_sys::page_size().map_err(|source| allocation_error(pid, size, source))?;
+    let size = rounded_size(pid, size, page)?;
+    let granularity = memdiver_sys::allocation_granularity()
+        .map_err(|source| allocation_error(pid, size, source))?;
+    let (minimum, maximum) =
+        memdiver_sys::application_range().map_err(|source| allocation_error(pid, size, source))?;
     let regions =
         memdiver_sys::local_regions().map_err(|source| allocation_error(pid, size, source))?;
     let mut committed: Vec<(u64, u64)> = regions

@@ -140,6 +140,15 @@ The pinned-instance invariants are not negotiable:
 
 ### Windows
 
+* `windows-direct-syscalls` selects the strict raw x64 backend on x86_64 and
+  i686 Wine. Its static stubs, validated SSN table, canary and NTSTATUS
+  translation are private to `memdiver-sys`; no platform FFI moves into core or
+  local. Every public entry point fails with `ErrorKind::Unsupported` before
+  using Win32 when the direct backend is unavailable. i686 Wine transitions to
+  the x64 ABI with explicit x64 layouts and preserved i686 callee-saved
+  registers; native 32-bit Windows and WOW64 are unsupported. The Windows
+  check, clippy and Wine recipes use `--all-features`; `windows-default`
+  checks and lints the standard Win32 backend with default features.
 * `OpenProcess` returns null on failure. `GetLastError` must be read before any
   other call.
 * Store handles as `usize` inside `OwnedHandle`; close exactly once in `Drop`.

@@ -12,6 +12,10 @@ categories.workspace = true
 readme = "../../README.md"
 
 [features]
+# Uses raw x86_64 Windows system calls for process and memory operations.
+# i686 Wine enters the same x64 ABI through a static compatibility transition.
+# Initialization fails closed when validated SSNs or the syscall canary are unavailable.
+windows-direct-syscalls = []
 # Records `profiling` scopes around operating-system operations. Scopes are compiled out unless this is
 # enabled, and they stay inert at run time until the consumer turns puffin on
 # (`profiling::puffin::set_scopes_on(true)`). Requires Rust 1.92 (puffin 0.20).

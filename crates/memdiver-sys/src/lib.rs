@@ -28,6 +28,14 @@
 //! Linux and Windows are supported. Other targets fail to compile with an
 //! explicit error instead of silently pretending memory access is available.
 //!
+//! On x86_64 Windows and i686 Wine, the opt-in `windows-direct-syscalls`
+//! feature replaces the Win32/ntdll process and memory operations with raw x64
+//! system calls. i686 uses a static transition into the x64 ABI. The backend
+//! resolves SSNs from validated ntdll stubs, verifies a startup canary, and
+//! fails with [`ErrorKind::Unsupported`] instead of falling back. Native 32-bit
+//! Windows and other architectures are unsupported; Linux is a no-op.
+//! Module-file reads and the Rust runtime are not raw-syscall paths.
+//!
 //! [`memdiver`]: https://github.com/mztikk/memdiver/tree/main/crates/memdiver
 //! [`memdiver-core`]: https://github.com/mztikk/memdiver/tree/main/crates/memdiver-core
 
@@ -53,11 +61,20 @@ pub const MAX_MODULE_FILE_SIZE: u64 = 1024 * 1024 * 1024;
 mod linux;
 mod maps;
 mod profile;
+#[cfg(any(
+    test,
+    all(
+        windows,
+        feature = "windows-direct-syscalls",
+        any(target_arch = "x86", target_arch = "x86_64")
+    )
+))]
+mod syscall;
 #[cfg(target_os = "linux")]
 pub use linux::{
     ProcessHandle, allocate_local_at, allocation_granularity, application_range,
-    enable_debug_privilege, free_local, local_regions, page_size, parse_start_time, processes,
-    protect_local,
+    enable_debug_privilege, free_local, initialize, local_regions, page_size, parse_start_time,
+    processes, protect_local,
 };
 
 #[cfg(windows)]
@@ -65,7 +82,8 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     ProcessHandle, allocate_local_at, allocation_granularity, application_range,
-    enable_debug_privilege, free_local, local_regions, page_size, processes, protect_local,
+    enable_debug_privilege, free_local, initialize, local_raw_protection, local_region,
+    local_regions, page_size, processes, protect_local, protect_local_raw, read_local, write_local,
 };
 
 #[cfg(not(any(target_os = "linux", windows)))]
@@ -271,10 +289,10 @@ impl Error {
     /// Returns the number of bytes the operating-system call transferred before
     /// it failed, when the platform reports one.
     ///
-    /// This is `Some` for a Windows `ReadProcessMemory`/`WriteProcessMemory`
-    /// failure that copied a prefix of the range; a short *successful* Linux
-    /// transfer is returned as a byte count instead. The failure remains an
-    /// error either way.
+    /// This is `Some` for a failed Windows process-memory transfer that copied
+    /// a prefix of the range, whether issued through Win32 or a direct syscall;
+    /// a short *successful* Linux transfer is returned as a byte count instead.
+    /// The failure remains an error either way.
     #[must_use]
     pub fn transferred(&self) -> Option<usize> {
         self.transferred
@@ -414,7 +432,8 @@ pub struct RawModule {
     ///
     /// `base`/`size` cover the span; a module can have unmapped gaps between its
     /// mappings (notably on Linux). Containment and module-scoped scans use
-    /// these ranges. Windows reports one contiguous image range.
+    /// these ranges. The standard Windows backend reports one contiguous range;
+    /// the direct backend merges adjacent image regions and retains real gaps.
     pub mappings: Vec<(u64, u64)>,
 }
 

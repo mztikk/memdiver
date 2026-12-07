@@ -13,6 +13,7 @@ readme = "../../README.md"
 
 [features]
 testing = []
+windows-direct-syscalls = ["memdiver-sys/windows-direct-syscalls"]
 # Records `profiling` scopes around scans, batches, exports, signatures, allocation
 # and process opening, and enables the same feature in `memdiver-sys` and
 # `memdiver-image`. Scopes are compiled out unless this is

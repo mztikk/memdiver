@@ -1,16 +1,14 @@
 //! Operating-system mechanisms used by the in-process backends.
 
-#[cfg(windows)]
-use std::ffi::c_void;
 #[cfg(target_os = "linux")]
 use std::fs::OpenOptions;
-#[cfg(windows)]
-use std::mem::MaybeUninit;
 #[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStringExt;
 use std::ptr;
 
-use memdiver_core::{Address, Error, Protection, Region, RegionKind, Result};
+use memdiver_core::{Address, Error, Region, Result};
+#[cfg(target_os = "linux")]
+use memdiver_core::{Protection, RegionKind};
 
 use crate::profile::profile_scope;
 
@@ -157,61 +155,51 @@ pub(crate) struct ProcessSelf;
 #[cfg(windows)]
 impl ProcessSelf {
     pub(crate) fn current() -> Result<Self> {
+        memdiver_sys::initialize().map_err(|source| Error::Open {
+            pid: std::process::id(),
+            source,
+        })?;
         Ok(Self)
     }
 
     pub(crate) fn reader() -> Result<Self> {
-        Ok(Self)
+        Self::current()
     }
 
     pub(crate) fn read(&self, address: Address, out: &mut [u8]) -> Result<()> {
         if out.is_empty() {
             return Ok(());
         }
+        local_range(address, out.len())?;
         profile_scope!("ProcessSelf::read");
-        let source = local_pointer(address, out.len())?;
-        let mut copied = 0;
-        // SAFETY: `GetCurrentProcess` returns a pseudo-handle. `out` is valid
-        // for `out.len()` writes; the kernel validates every source page and
-        // can fail without writing past `out.len()`.
-        let ok = unsafe {
-            windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
-                windows_sys::Win32::System::Threading::GetCurrentProcess(),
-                source,
-                out.as_mut_ptr().cast::<c_void>(),
-                out.len(),
-                &raw mut copied,
-            )
-        };
-        if ok == 0 {
-            // Capture the platform error before any other system call can
-            // replace the thread's last-error value.
-            let failure = memdiver_sys::Error::from(std::io::Error::last_os_error());
-            let transferred = recover_zero_count_read(address, out, copied, &failure);
-            if transferred > 0 && transferred < out.len() {
-                return Err(Error::PartialRead {
-                    pid: std::process::id(),
-                    address,
-                    requested: out.len(),
-                    transferred,
-                });
-            }
-            return Err(Error::Read {
-                pid: std::process::id(),
-                address,
-                len: out.len(),
-                source: failure,
-            });
-        }
-        if copied != out.len() {
-            return Err(Error::PartialRead {
+        match memdiver_sys::read_local(address.get(), out) {
+            Ok(copied) if copied == out.len() => Ok(()),
+            Ok(copied) => Err(Error::PartialRead {
                 pid: std::process::id(),
                 address,
                 requested: out.len(),
                 transferred: copied,
-            });
+            }),
+            Err(source) => {
+                if let Some(transferred) = source.transferred()
+                    && transferred > 0
+                    && transferred < out.len()
+                {
+                    return Err(Error::PartialRead {
+                        pid: std::process::id(),
+                        address,
+                        requested: out.len(),
+                        transferred,
+                    });
+                }
+                Err(Error::Read {
+                    pid: std::process::id(),
+                    address,
+                    len: out.len(),
+                    source,
+                })
+            }
         }
-        Ok(())
     }
 
     pub(crate) fn write(&self, address: Address, bytes: &[u8]) -> Result<()> {
@@ -229,139 +217,58 @@ impl ProcessSelf {
         if bytes.is_empty() {
             return Ok(());
         }
-        let destination = local_pointer(address, bytes.len())?;
-        let mut copied = 0;
-        // SAFETY: `bytes` is valid for `bytes.len()` reads. The pseudo-handle
-        // names this process and the kernel validates the destination before
-        // writing; Rust never dereferences the numeric destination.
-        let ok = unsafe {
-            windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory(
-                windows_sys::Win32::System::Threading::GetCurrentProcess(),
-                destination,
-                bytes.as_ptr().cast::<c_void>(),
-                bytes.len(),
-                &raw mut copied,
-            )
-        };
-        if ok == 0 {
-            let source = memdiver_sys::Error::from(std::io::Error::last_os_error());
-            if copied > 0 && copied < bytes.len() {
-                return Err(Error::PartialWrite {
-                    pid: std::process::id(),
-                    address,
-                    requested: bytes.len(),
-                    transferred: copied,
-                });
-            }
-            return Err(Error::Write {
-                pid: std::process::id(),
-                address,
-                len: bytes.len(),
-                source,
-            });
-        }
-        if copied != bytes.len() {
-            return Err(Error::PartialWrite {
+        local_range(address, bytes.len())?;
+        match memdiver_sys::write_local(address.get(), bytes) {
+            Ok(copied) if copied == bytes.len() => Ok(()),
+            Ok(copied) => Err(Error::PartialWrite {
                 pid: std::process::id(),
                 address,
                 requested: bytes.len(),
                 transferred: copied,
-            });
+            }),
+            Err(source) => {
+                if let Some(transferred) = source.transferred()
+                    && transferred > 0
+                    && transferred < bytes.len()
+                {
+                    return Err(Error::PartialWrite {
+                        pid: std::process::id(),
+                        address,
+                        requested: bytes.len(),
+                        transferred,
+                    });
+                }
+                Err(Error::Write {
+                    pid: std::process::id(),
+                    address,
+                    len: bytes.len(),
+                    source,
+                })
+            }
         }
-        Ok(())
-    }
-}
-
-/// Wine can report a failed `ReadProcessMemory` with a zero transfer count
-/// even when a readable prefix exists (the DL-001 quirk). Returns the prefix
-/// the OS copied, recovering it through a bounded retry when the failure
-/// reported no count: the retry must transfer the whole proven prefix before
-/// its count can be exposed. The caller has already range-checked the
-/// address (`local_pointer`), so the `usize` casts below cannot truncate.
-#[cfg(windows)]
-fn recover_zero_count_read(
-    address: Address,
-    out: &mut [u8],
-    copied: usize,
-    failure: &memdiver_sys::Error,
-) -> usize {
-    use windows_sys::Win32::Foundation::ERROR_PARTIAL_COPY;
-    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQuery};
-    if copied > 0 || failure.raw_code() != Some(ERROR_PARTIAL_COPY as i32) {
-        return copied;
-    }
-    let mut info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-    // SAFETY: `info` is a writable exact-size out parameter; the address is
-    // only a lookup key.
-    let written = unsafe {
-        VirtualQuery(
-            address.get() as usize as *const c_void,
-            info.as_mut_ptr(),
-            size_of::<MEMORY_BASIC_INFORMATION>(),
-        )
-    };
-    if written < size_of::<MEMORY_BASIC_INFORMATION>() {
-        return copied;
-    }
-    // SAFETY: `VirtualQuery` filled the structure.
-    let info = unsafe { info.assume_init() };
-    if info.State != MEM_COMMIT {
-        return copied;
-    }
-    let base = info.BaseAddress as usize as u64;
-    let Some(offset) = address.get().checked_sub(base) else {
-        return copied;
-    };
-    let Some(available) = (info.RegionSize as u64).checked_sub(offset) else {
-        return copied;
-    };
-    let prefix = usize::try_from(available.min(out.len() as u64)).unwrap_or(0);
-    if prefix == 0 || prefix >= out.len() {
-        return copied;
-    }
-    let mut recovered = 0;
-    // SAFETY: the source address is unchanged and `out` is valid for the
-    // shorter prefix. The shorter request must succeed completely before its
-    // count can be exposed as a copied prefix.
-    let ok = unsafe {
-        ReadProcessMemory(
-            windows_sys::Win32::System::Threading::GetCurrentProcess(),
-            address.get() as usize as *const c_void,
-            out.as_mut_ptr().cast::<c_void>(),
-            prefix,
-            &raw mut recovered,
-        )
-    };
-    if ok != 0 && recovered == prefix {
-        recovered
-    } else {
-        copied
     }
 }
 
 #[cfg(windows)]
-fn local_pointer(address: Address, len: usize) -> Result<*const c_void> {
-    let end = address
+/// Rejects a local range that does not fit this process before any OS call.
+fn local_range(address: Address, len: usize) -> Result<()> {
+    let fits = address
         .get()
         .checked_add(len as u64)
-        .ok_or(Error::AddressRange {
+        .is_some_and(|end| end <= usize::MAX as u64);
+    if fits {
+        Ok(())
+    } else {
+        Err(Error::AddressRange {
             pid: std::process::id(),
             address,
             len,
-        })?;
-    if end > usize::MAX as u64 {
-        return Err(Error::AddressRange {
-            pid: std::process::id(),
-            address,
-            len,
-        });
+        })
     }
-    Ok(address.get() as usize as *const c_void)
 }
 
 /// Returns the committed local region containing `address`.
-pub(crate) fn query_region(address: Address) -> Option<Region> {
+pub(crate) fn query_region(address: Address) -> Result<Option<Region>> {
     profile_scope!("platform::query_region");
     query_region_unprofiled(address)
 }
@@ -369,10 +276,10 @@ pub(crate) fn query_region(address: Address) -> Option<Region> {
 /// [`query_region`] without a profiling scope. The direct-read region cache
 /// calls this on a miss so that reads through a `DirectSession` never record
 /// a scope, even when they have to query the operating system.
-pub(crate) fn query_region_unprofiled(address: Address) -> Option<Region> {
+pub(crate) fn query_region_unprofiled(address: Address) -> Result<Option<Region>> {
     #[cfg(target_os = "linux")]
     {
-        query_region_linux(address)
+        Ok(query_region_linux(address))
     }
     #[cfg(windows)]
     {
@@ -463,89 +370,21 @@ fn query_region_linux(address: Address) -> Option<Region> {
 }
 
 #[cfg(windows)]
-fn query_region_windows(address: Address) -> Option<Region> {
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQuery};
-
-    // Truncating `u64` to `usize` would query a different address on i686.
-    let pointer = usize::try_from(address.get()).ok()? as *const c_void;
-    let mut info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-    // SAFETY: `info` is a writable buffer of exactly the size passed; the
-    // address is only a lookup key and is never dereferenced.
-    let written = unsafe {
-        VirtualQuery(
-            pointer,
-            info.as_mut_ptr(),
-            size_of::<MEMORY_BASIC_INFORMATION>(),
+fn query_region_windows(address: Address) -> Result<Option<Region>> {
+    let region = memdiver_sys::local_region(address.get()).map_err(|source| Error::Query {
+        pid: std::process::id(),
+        what: "local memory region",
+        source,
+    })?;
+    Ok(region.map(|region| {
+        Region::new(
+            Address::new(region.base),
+            region.size,
+            region.protection,
+            region.kind,
+            region.path,
         )
-    };
-    if written < size_of::<MEMORY_BASIC_INFORMATION>() {
-        return None;
-    }
-    // SAFETY: `VirtualQuery` reported a complete structure.
-    let info = unsafe { info.assume_init() };
-    // Committed memory only, matching `Process::query` and
-    // `enumerate_regions`: reserved and free ranges are not regions.
-    if info.State != MEM_COMMIT {
-        return None;
-    }
-    let base = info.BaseAddress as usize as u64;
-    let size = info.RegionSize as u64;
-    Some(Region::new(
-        Address::new(base),
-        size,
-        windows_protection(info.Protect),
-        windows_region_kind(info.Type),
-        None,
-    ))
-}
-
-/// Maps `MEMORY_BASIC_INFORMATION::Type` to a region kind, as the remote
-/// backend does. Region paths are not resolved by the local backend.
-#[cfg(windows)]
-fn windows_region_kind(kind: windows_sys::Win32::System::Memory::PAGE_TYPE) -> RegionKind {
-    use windows_sys::Win32::System::Memory::{MEM_IMAGE, MEM_MAPPED};
-    match kind {
-        MEM_IMAGE => RegionKind::Image,
-        MEM_MAPPED => RegionKind::Mapped,
-        _ => RegionKind::Private,
-    }
-}
-
-#[cfg(windows)]
-fn windows_protection(
-    protection: windows_sys::Win32::System::Memory::PAGE_PROTECTION_FLAGS,
-) -> Protection {
-    use windows_sys::Win32::System::Memory::{
-        PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
-        PAGE_GUARD, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
-    };
-    let mut result = Protection::empty();
-    let flags = protection & 0xff;
-    if flags == PAGE_READONLY || flags == PAGE_READWRITE || flags == PAGE_WRITECOPY {
-        result |= Protection::READ;
-    }
-    if flags == PAGE_READWRITE || flags == PAGE_WRITECOPY {
-        result |= Protection::WRITE;
-    }
-    if flags == PAGE_EXECUTE_READ
-        || flags == PAGE_EXECUTE_READWRITE
-        || flags == PAGE_EXECUTE_WRITECOPY
-    {
-        result |= Protection::READ | Protection::EXECUTE;
-    }
-    if flags == PAGE_EXECUTE_READWRITE || flags == PAGE_EXECUTE_WRITECOPY {
-        result |= Protection::WRITE;
-    }
-    if flags == PAGE_EXECUTE {
-        result |= Protection::EXECUTE;
-    }
-    if flags == PAGE_NOACCESS {
-        result = Protection::empty();
-    }
-    if protection & PAGE_GUARD != 0 {
-        result |= Protection::GUARD;
-    }
-    result
+    }))
 }
 
 /// Enumerates committed local regions in ascending address order.
@@ -589,45 +428,23 @@ fn enumerate_regions_linux() -> Result<Vec<Region>> {
 
 #[cfg(windows)]
 fn enumerate_regions_windows() -> Result<Vec<Region>> {
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQuery};
-    let mut regions = Vec::new();
-    let mut cursor = 0usize;
-    loop {
-        let mut info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-        // SAFETY: `info` is a writable exact-size out parameter.
-        let written = unsafe {
-            VirtualQuery(
-                cursor as *const c_void,
-                info.as_mut_ptr(),
-                size_of::<MEMORY_BASIC_INFORMATION>(),
+    let regions = memdiver_sys::local_regions().map_err(|source| Error::Enumerate {
+        pid: std::process::id(),
+        what: "local memory regions",
+        source,
+    })?;
+    Ok(regions
+        .into_iter()
+        .map(|region| {
+            Region::new(
+                Address::new(region.base),
+                region.size,
+                region.protection,
+                region.kind,
+                region.path,
             )
-        };
-        if written < size_of::<MEMORY_BASIC_INFORMATION>() {
-            break;
-        }
-        // SAFETY: `VirtualQuery` filled the structure.
-        let info = unsafe { info.assume_init() };
-        let base = info.BaseAddress as usize;
-        let size = info.RegionSize;
-        if size == 0 {
-            break;
-        }
-        if info.State == MEM_COMMIT {
-            regions.push(Region::new(
-                Address::new(base as u64),
-                size as u64,
-                windows_protection(info.Protect),
-                windows_region_kind(info.Type),
-                None,
-            ));
-        }
-        let next = match base.checked_add(size) {
-            Some(next) if next > cursor => next,
-            _ => break,
-        };
-        cursor = next;
-    }
-    Ok(regions)
+        })
+        .collect())
 }
 
 /// Copies through volatile reads after the caller established readability.
@@ -742,6 +559,7 @@ pub struct WritableGuard {
         usize,
         windows_sys::Win32::System::Memory::PAGE_PROTECTION_FLAGS,
     )>,
+    page_size: usize,
     active: bool,
 }
 
@@ -762,10 +580,7 @@ impl WritableGuard {
     /// restoration failure plus the number of additional restoration
     /// failures.
     pub fn new(address: Address, len: usize) -> Result<Self> {
-        use windows_sys::Win32::System::Memory::{
-            MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, VirtualProtect,
-            VirtualQuery,
-        };
+        use windows_sys::Win32::System::Memory::PAGE_EXECUTE_READWRITE;
         if len == 0 {
             return Err(Error::InvalidLength {
                 pid: std::process::id(),
@@ -787,28 +602,21 @@ impl WritableGuard {
             address,
             len,
         })?;
-        let mut info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-        // SAFETY: `info` is a writable exact-size out parameter.
-        let queried = unsafe {
-            VirtualQuery(
-                start as *const c_void,
-                info.as_mut_ptr(),
-                size_of::<MEMORY_BASIC_INFORMATION>(),
-            )
-        };
-        if queried < size_of::<MEMORY_BASIC_INFORMATION>() {
-            return Err(Error::MemoryRange {
+        let region = memdiver_sys::local_region(address.get())
+            .map_err(|source| Error::Query {
+                pid: std::process::id(),
+                what: "local code region",
+                source,
+            })?
+            .ok_or_else(|| Error::MemoryRange {
                 pid: std::process::id(),
                 address,
                 len,
                 reason: "the code range has no committed local region".to_owned(),
-            });
-        }
-        // SAFETY: `VirtualQuery` filled the structure.
-        let info = unsafe { info.assume_init() };
-        let region_start = info.BaseAddress as usize;
-        let region_end = region_start.saturating_add(info.RegionSize);
-        if info.State != MEM_COMMIT || start < region_start || end > region_end {
+            })?;
+        let region_start = region.base;
+        let region_end = region.base.saturating_add(region.size);
+        if (start as u64) < region_start || (end as u64) > region_end {
             return Err(Error::MemoryRange {
                 pid: std::process::id(),
                 address,
@@ -816,32 +624,35 @@ impl WritableGuard {
                 reason: "the code range must lie in one committed local region".to_owned(),
             });
         }
-        let page_size = local_page_size();
+        let page_size = local_page_size()?;
         let first = start & !(page_size - 1);
         let last = (end - 1) & !(page_size - 1);
         let mut pages = Vec::new();
         let mut page = first;
         loop {
-            let mut page_info = MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
-            // SAFETY: `page_info` is a writable exact-size out parameter.
-            let queried = unsafe {
-                VirtualQuery(
-                    page as *const c_void,
-                    page_info.as_mut_ptr(),
-                    size_of::<MEMORY_BASIC_INFORMATION>(),
-                )
-            };
-            if queried < size_of::<MEMORY_BASIC_INFORMATION>() {
-                return Err(Error::MemoryRange {
+            let page_region = memdiver_sys::local_region(page as u64)
+                .map_err(|source| Error::Query {
+                    pid: std::process::id(),
+                    what: "local code page",
+                    source,
+                })?
+                .ok_or_else(|| Error::MemoryRange {
                     pid: std::process::id(),
                     address,
                     len,
                     reason: "one code page could not be queried".to_owned(),
+                })?;
+            if page_region.base > page as u64
+                || page_region.base.saturating_add(page_region.size) <= page as u64
+            {
+                return Err(Error::MemoryRange {
+                    pid: std::process::id(),
+                    address,
+                    len,
+                    reason: "one code page is not in its reported committed region".to_owned(),
                 });
             }
-            // SAFETY: `VirtualQuery` filled the structure.
-            let page_info = unsafe { page_info.assume_init() };
-            pages.push((page, page_info.Protect));
+            pages.push((page, 0));
             if page == last {
                 break;
             }
@@ -853,43 +664,32 @@ impl WritableGuard {
         }
         for index in 0..pages.len() {
             let page = pages[index].0;
-            let mut previous = 0;
-            // SAFETY: the page is in the one committed region validated above;
-            // only its protection is changed.
-            let changed = unsafe {
-                VirtualProtect(
-                    page as *const c_void,
-                    page_size,
-                    PAGE_EXECUTE_READWRITE,
-                    &raw mut previous,
-                )
-            };
-            if changed == 0 {
-                // Capture the platform error before any other system call
-                // can replace the thread's last-error value.
-                let source = memdiver_sys::Error::from(std::io::Error::last_os_error());
-                let failure = Error::Protect {
-                    pid: std::process::id(),
-                    address: Address::new(page as u64),
-                    len: page_size,
-                    source,
-                };
-                // Undo exactly the pages already changed; a restoration
-                // failure is kept next to the original failure.
-                let restore_result = restore_pages(page_size, &pages[..index]);
-                let combined = combine_write_and_restore(
-                    std::process::id(),
-                    address,
-                    len,
-                    Err(failure),
-                    restore_result,
-                );
-                return Err(combined.expect_err("the protection step failed"));
+            match memdiver_sys::protect_local_raw(page as u64, page_size, PAGE_EXECUTE_READWRITE) {
+                Ok(previous) => pages[index].1 = previous,
+                Err(source) => {
+                    let failure = Error::Protect {
+                        pid: std::process::id(),
+                        address: Address::new(page as u64),
+                        len: page_size,
+                        source,
+                    };
+                    // Undo exactly the pages already changed; a restoration
+                    // failure is kept next to the original failure.
+                    let restore_result = restore_pages(page_size, &pages[..index]);
+                    let combined = combine_write_and_restore(
+                        std::process::id(),
+                        address,
+                        len,
+                        Err(failure),
+                        restore_result,
+                    );
+                    return Err(combined.expect_err("the protection step failed"));
+                }
             }
-            pages[index].1 = previous;
         }
         Ok(Self {
             pages,
+            page_size,
             active: true,
         })
     }
@@ -909,7 +709,7 @@ impl WritableGuard {
         if !self.active {
             return Ok(());
         }
-        let result = restore_pages(local_page_size(), &self.pages);
+        let result = restore_pages(self.page_size, &self.pages);
         if result.is_ok() {
             self.active = false;
         }
@@ -927,25 +727,10 @@ fn restore_pages(
         windows_sys::Win32::System::Memory::PAGE_PROTECTION_FLAGS,
     )],
 ) -> std::result::Result<(), RestoreFailure> {
-    use windows_sys::Win32::System::Memory::VirtualProtect;
     let mut first = None;
     let mut additional_failures = 0;
     for (page, protection) in pages {
-        let mut ignored = 0;
-        // SAFETY: this reverses the exact protection previously recorded for
-        // one page of the validated region; the address is not dereferenced.
-        let changed = unsafe {
-            VirtualProtect(
-                *page as *const c_void,
-                page_size,
-                *protection,
-                &raw mut ignored,
-            )
-        };
-        if changed == 0 {
-            // Capture the platform error before any other system call can
-            // replace the thread's last-error value.
-            let source = memdiver_sys::Error::from(std::io::Error::last_os_error());
+        if let Err(source) = memdiver_sys::protect_local_raw(*page as u64, page_size, *protection) {
             let error = Error::Protect {
                 pid: std::process::id(),
                 address: Address::new(*page as u64),
@@ -975,16 +760,18 @@ impl Drop for WritableGuard {
 }
 
 #[cfg(windows)]
-fn local_page_size() -> usize {
-    use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
-    let mut info = MaybeUninit::<SYSTEM_INFO>::zeroed();
-    // SAFETY: `info` is a writable exact-size out parameter.
-    unsafe { GetSystemInfo(info.as_mut_ptr()) };
-    // SAFETY: `GetSystemInfo` filled the structure.
-    let info = unsafe { info.assume_init() };
-    usize::try_from(info.dwPageSize)
-        .unwrap_or(0x1000)
-        .max(0x1000)
+fn local_page_size() -> Result<usize> {
+    let page = memdiver_sys::page_size().map_err(|source| Error::Query {
+        pid: std::process::id(),
+        what: "system page size",
+        source,
+    })?;
+    usize::try_from(page).map_err(|_| Error::MemoryRange {
+        pid: std::process::id(),
+        address: Address::NULL,
+        len: 0,
+        reason: "the system page size does not fit this process".to_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -1142,15 +929,6 @@ mod tests {
 
         // Malformed lines are refused.
         assert!(parse_maps_line(b"nonsense").is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn region_kinds_follow_the_allocation_type() {
-        use windows_sys::Win32::System::Memory::{MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE};
-        assert_eq!(windows_region_kind(MEM_IMAGE), RegionKind::Image);
-        assert_eq!(windows_region_kind(MEM_MAPPED), RegionKind::Mapped);
-        assert_eq!(windows_region_kind(MEM_PRIVATE), RegionKind::Private);
     }
 
     #[test]

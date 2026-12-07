@@ -829,25 +829,41 @@ fn poll_timeout_millis(remaining: Duration) -> libc::c_int {
     millis.min(libc::c_int::MAX as u128) as libc::c_int
 }
 
+/// Initializes the selected platform backend. Linux needs no initialization.
+pub fn initialize() -> Result<(), Error> {
+    Ok(())
+}
+
 /// The size of one memory page in bytes.
-#[must_use]
-pub fn page_size() -> u64 {
+///
+/// # Errors
+///
+/// Linux page-size discovery is infallible; this returns `Result` for parity
+/// with the fallible Windows direct-syscall backend.
+pub fn page_size() -> Result<u64, Error> {
     // SAFETY: `sysconf` has no preconditions and reports the page size.
     let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    u64::try_from(value).unwrap_or(0x1000).max(0x1000)
+    Ok(u64::try_from(value).unwrap_or(0x1000).max(0x1000))
 }
 
 /// The granularity that allocation hints are aligned to. Linux allocations
 /// are page-granular.
-#[must_use]
-pub fn allocation_granularity() -> u64 {
+///
+/// # Errors
+///
+/// Returns the page-size query result.
+pub fn allocation_granularity() -> Result<u64, Error> {
     page_size()
 }
 
 /// The lowest and first-invalid user-space addresses of this process.
-#[must_use]
-pub fn application_range() -> (u64, u64) {
-    (0x1_0000, usize::MAX as u64)
+///
+/// # Errors
+///
+/// Linux uses fixed architecture bounds; this returns `Result` for parity with
+/// the Windows backend.
+pub fn application_range() -> Result<(u64, u64), Error> {
+    Ok((0x1_0000, usize::MAX as u64))
 }
 
 /// Maps [`Protection`] onto `mmap`/`mprotect` flags.
@@ -892,7 +908,7 @@ pub fn allocate_local_at(
 ) -> Result<Option<u64>, Error> {
     let prot = mmap_protection(protection)?;
     let mut flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
-    let page = page_size();
+    let page = page_size()?;
     let address = match hint {
         Some(hint) => {
             // A hint the kernel cannot place exactly is refused, never moved.
@@ -985,7 +1001,7 @@ pub fn protect_local(base: u64, size: usize, protection: Protection) -> Result<P
             "the address does not fit this process",
         )
     })?;
-    let page = page_size() as usize;
+    let page = page_size()? as usize;
     let aligned = address & !(page - 1);
     let extended = size.saturating_add(address - aligned);
     // The previous protection is read before the change and never guessed: a
