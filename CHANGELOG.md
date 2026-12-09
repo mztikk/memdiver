@@ -7,12 +7,27 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Breaking changes
 
 - The low-level `memdiver_sys::{page_size, allocation_granularity,
   application_range}` helpers now return `Result`, allowing the strict direct
   backend to report initialization/query failure instead of inventing fallback
   values. `memdiver` and `memdiver-core` public allocation APIs are unchanged.
+- `windows-sys` updated from 0.61 to 0.101. Dependents that relied on
+  `windows-sys` 0.61 features via feature unification must declare them
+  explicitly (or move to 0.101).
+
+### Changed
+
+- `windows-sys` updated from 0.61 to 0.101.
+- `criterion` (dev-dependency of `memdiver-local`) updated from 0.7 to 0.8
+  (pulls `alloca` 0.4 + `cc`, so `--all-targets` Windows cross-checks require
+  MinGW-w64; CI's `msrv` job installs `gcc-mingw-w64-x86-64`).
+- Compatible dependency lockfile updates (`goblin` 0.10.7, `memchr` 2.8.4,
+  `serde` 1.0.230, `serde_json` 1.0.157, and transitive crates). MSRV remains
+  **1.92**.
 
 ### Added
 
@@ -27,6 +42,18 @@ version is bumped for backwards-incompatible changes.
   It is default-off, a Linux no-op, and fails closed with `Unsupported` on
   native 32-bit Windows, WOW64, other architectures, or failed initialization.
   Module export file I/O remains on the documented ordinary file path.
+
+### Gate
+
+Run on the release tree:
+- `just ci` (`check`, `windows-check`, `windows-clippy`, `windows-default`);
+- `just wine-test` (x86_64 and i686 with `--all-features`, plus default features);
+- MSRV 1.92 checks (`cargo +1.92.0 check` on Linux, `x86_64-pc-windows-gnu`, and
+  `i686-pc-windows-gnu`, with `--all-features` and default features);
+- `just package` (`cargo package --list` for all five publishable crates);
+- `cargo publish --workspace --dry-run`.
+
+Not run: native Windows and the GitHub Actions jobs.
 
 ## [0.5.0] - 2026-12-06
 

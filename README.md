@@ -120,7 +120,7 @@ The crates are published on crates.io:
 
 ```toml
 [dependencies]
-memdiver = "0.5"
+memdiver = "0.6"
 ```
 
 The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
@@ -135,7 +135,7 @@ Most users only need `memdiver`.
 ### Optional Windows direct syscalls
 
 ```toml
-memdiver = { version = "0.5", features = ["windows-direct-syscalls"] }
+memdiver = { version = "0.6", features = ["windows-direct-syscalls"] }
 ```
 
 On x86_64 Windows and i686 Wine this uses raw x64 system calls for process and
@@ -167,7 +167,7 @@ or on one crate (it also enables the crates below it). The feature ships from
 0.5.0:
 
 ```toml
-memdiver = { version = "0.5", features = ["profile-with-puffin"] }
+memdiver = { version = "0.6", features = ["profile-with-puffin"] }
 # The application calls the `profiling`/puffin API itself, so it depends on
 # `profiling` directly, with the same backend feature (1.0.18 or newer):
 profiling = { version = "1.0.18", features = ["profile-with-puffin"] }

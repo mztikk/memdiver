@@ -33,9 +33,13 @@ Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
 Doc tests stay on `cargo test --doc` (nextest does not run them). Never enable
 nextest `retries` to make a flaky test pass.
 
-`just ci` runs all of the above. If the Windows target is not installed, install
-it with `rustup target add x86_64-pc-windows-gnu`; do not silently skip the
-check. A commit message must state which gate could not be run locally.
+`just ci` runs all of the above. If the Windows targets are not installed,
+install them with `rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu`;
+do not silently skip the check. Because the dev-dependency `criterion` 0.8
+builds `alloca`'s C shim during `--all-targets` checks, Windows cross-checks
+(`just windows-check`, `just windows-clippy`, `just windows-default`) also
+require MinGW-w64 (`x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc`). A
+commit message must state which gate could not be run locally.
 
 Never merge or commit:
 

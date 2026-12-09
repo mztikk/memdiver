@@ -1,0 +1,767 @@
+# review snapshot: md-release-0-6-0
+# base commit: 092ae940e251efa8c11d0b0db0c9e5e357ac8835
+# branch: main
+
+## changed files (status)
+M	.github/workflows/ci.yml
+M	AGENTS.md
+M	CHANGELOG.md
+M	Cargo.lock
+M	Cargo.toml
+M	README.md
+M	STATUS.md
+M	docs/extraction/DECISION_LOG.md
+
+## binaries and lockfiles (sha256 of the staged blob)
+27d47fbed8c0a090da4d6a3502c8a6c57b7c94a79088b125e96f1560054037d4  Cargo.lock  (lockfile)
+
+## dependency changes (Cargo manifests and lockfiles, added/removed lines)
++[[package]]
++name = "alloca"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5a7d05ea6aea7e9e64d25b9156ba2fee3fdd659e34e41063cd2fc7cd020d7f4"
++dependencies = [
++ "cc",
++]
+-version = "1.0.14"
++version = "1.0.15"
+-checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
++checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+-version = "1.5.0"
++version = "1.5.1"
+-checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
++checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
++[[package]]
++name = "cc"
++version = "1.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
++dependencies = [
++ "find-msvc-tools",
++ "shlex",
++]
+-version = "0.7.0"
++version = "0.8.2"
+-checksum = "e1c047a62b0cc3e145fa84415a3191f628e980b194c2755aa12300a4e6cbd928"
++checksum = "950046b2aa2492f9a536f5f4f9a3de7b9e2476e575e05bd6c333371add4d98f3"
++ "alloca",
++ "page_size",
+-version = "0.6.0"
++version = "0.8.2"
+-checksum = "9b1bcc0dc7dfae599d84ad0b1a55f80cde8af3725da8313b528da95ef783e338"
++checksum = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea"
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
+-version = "0.10.3"
++version = "0.10.7"
+-checksum = "51876e3748c4a347fe65b906f2b1ae46a1e55a497b22c94c1f4f2c469ff7673a"
++checksum = "17582616a7718cca54cec18e534a76c7c4aec11a8b9a85695712f262fd15a4c8"
+-version = "2.8.3"
++version = "2.8.4"
+-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+-version = "0.5.0"
++version = "0.6.0"
+-version = "0.5.0"
++version = "0.6.0"
+-version = "0.5.0"
++version = "0.6.0"
+-version = "0.5.0"
++version = "0.6.0"
+- "windows-sys",
++ "windows-sys 0.101.0",
+-version = "0.5.0"
++version = "0.6.0"
+- "windows-sys",
++ "windows-sys 0.101.0",
+-version = "0.5.0"
++version = "0.6.0"
+- "windows-sys",
++ "windows-sys 0.101.0",
++[[package]]
++name = "page_size"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da"
++dependencies = [
++ "libc",
++ "winapi",
++]
+- "windows-link",
++ "windows-link 0.2.1",
+-version = "0.13.1"
++version = "0.13.2"
+-checksum = "ed76efe62313ab6610570951494bdaa81568026e0318eaa55f167de70eeea67d"
++checksum = "e1a36a382ed65dbcc0ab47fd5e9a94112417ccd34560a392ef3b7b0f0ec39148"
+- "syn 2.0.119",
++ "syn 3.0.10",
+-version = "1.0.229"
++version = "1.0.230"
+-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+-version = "1.0.229"
++version = "1.0.230"
+-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+-version = "1.0.229"
++version = "1.0.230"
+-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+- "syn 3.0.9",
++ "syn 3.0.10",
+-version = "1.0.154"
++version = "1.0.157"
+-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
++[[package]]
++name = "shlex"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+-version = "3.0.9"
++version = "3.0.10"
+-checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+- "syn 3.0.9",
++ "syn 3.0.10",
++[[package]]
++name = "winapi"
++version = "0.3.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
++dependencies = [
++ "winapi-i686-pc-windows-gnu",
++ "winapi-x86_64-pc-windows-gnu",
++]
++[[package]]
++name = "winapi-i686-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+- "windows-sys",
++ "windows-sys 0.61.2",
++[[package]]
++name = "winapi-x86_64-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
++[[package]]
++name = "windows-link"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+- "windows-link",
++ "windows-link 0.2.1",
++]
++[[package]]
++name = "windows-sys"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
++dependencies = [
++ "windows-link 0.101.0",
+-version = "0.5.0"
++version = "0.6.0"
+-criterion = { version = "0.7", default-features = false, features = [
++criterion = { version = "0.8", default-features = false, features = [
+-windows-sys = { version = "0.61", features = [
++windows-sys = { version = "0.101", features = [
+-memdiver-core = { path = "crates/memdiver-core", version = "0.5.0" }
+-memdiver-image = { path = "crates/memdiver-image", version = "0.5.0" }
+-memdiver-local = { path = "crates/memdiver-local", version = "0.5.0" }
+-memdiver-sys = { path = "crates/memdiver-sys", version = "0.5.0" }
+-memdiver = { path = "crates/memdiver", version = "0.5.0" }
++memdiver-core = { path = "crates/memdiver-core", version = "0.6.0" }
++memdiver-image = { path = "crates/memdiver-image", version = "0.6.0" }
++memdiver-local = { path = "crates/memdiver-local", version = "0.6.0" }
++memdiver-sys = { path = "crates/memdiver-sys", version = "0.6.0" }
++memdiver = { path = "crates/memdiver", version = "0.6.0" }
+
+## unsafe delta (added/removed lines mentioning unsafe)
+(none)
+
+### BEGIN DIFF
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index d6c52df..734318a 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -74,6 +74,8 @@ jobs:
+       - uses: Swatinem/rust-cache@v2
+       - name: Install Windows target for MSRV
+         run: rustup target add --toolchain 1.92.0 x86_64-pc-windows-gnu
++      - name: Install MinGW-w64 cross-compiler for dev-dependency build scripts
++        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+       - name: Check workspace
+         run: cargo +1.92.0 check --workspace --all-targets --all-features --locked
+       - name: Check Windows target
+diff --git a/AGENTS.md b/AGENTS.md
+index 2c47fb9..d221ec7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,9 +33,13 @@ Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
+ Doc tests stay on `cargo test --doc` (nextest does not run them). Never enable
+ nextest `retries` to make a flaky test pass.
+ 
+-`just ci` runs all of the above. If the Windows target is not installed, install
+-it with `rustup target add x86_64-pc-windows-gnu`; do not silently skip the
+-check. A commit message must state which gate could not be run locally.
++`just ci` runs all of the above. If the Windows targets are not installed,
++install them with `rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu`;
++do not silently skip the check. Because the dev-dependency `criterion` 0.8
++builds `alloca`'s C shim during `--all-targets` checks, Windows cross-checks
++(`just windows-check`, `just windows-clippy`, `just windows-default`) also
++require MinGW-w64 (`x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc`). A
++commit message must state which gate could not be run locally.
+ 
+ Never merge or commit:
+ 
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 40ceac7..86d3086 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,12 +7,27 @@ version is bumped for backwards-incompatible changes.
+ 
+ ## [Unreleased]
+ 
++## [0.6.0] - 2026-12-09
++
+ ### Breaking changes
+ 
+ - The low-level `memdiver_sys::{page_size, allocation_granularity,
+   application_range}` helpers now return `Result`, allowing the strict direct
+   backend to report initialization/query failure instead of inventing fallback
+   values. `memdiver` and `memdiver-core` public allocation APIs are unchanged.
++- `windows-sys` updated from 0.61 to 0.101. Dependents that relied on
++  `windows-sys` 0.61 features via feature unification must declare them
++  explicitly (or move to 0.101).
++
++### Changed
++
++- `windows-sys` updated from 0.61 to 0.101.
++- `criterion` (dev-dependency of `memdiver-local`) updated from 0.7 to 0.8
++  (pulls `alloca` 0.4 + `cc`, so `--all-targets` Windows cross-checks require
++  MinGW-w64; CI's `msrv` job installs `gcc-mingw-w64-x86-64`).
++- Compatible dependency lockfile updates (`goblin` 0.10.7, `memchr` 2.8.4,
++  `serde` 1.0.230, `serde_json` 1.0.157, and transitive crates). MSRV remains
++  **1.92**.
+ 
+ ### Added
+ 
+@@ -28,6 +43,18 @@ version is bumped for backwards-incompatible changes.
+   native 32-bit Windows, WOW64, other architectures, or failed initialization.
+   Module export file I/O remains on the documented ordinary file path.
+ 
++### Gate
++
++Run on the release tree:
++- `just ci` (`check`, `windows-check`, `windows-clippy`, `windows-default`);
++- `just wine-test` (x86_64 and i686 with `--all-features`, plus default features);
++- MSRV 1.92 checks (`cargo +1.92.0 check` on Linux, `x86_64-pc-windows-gnu`, and
++  `i686-pc-windows-gnu`, with `--all-features` and default features);
++- `just package` (`cargo package --list` for all five publishable crates);
++- `cargo publish --workspace --dry-run`.
++
++Not run: native Windows and the GitHub Actions jobs.
++
+ ## [0.5.0] - 2026-12-06
+ 
+ ### Breaking changes
+diff --git a/Cargo.lock b/Cargo.lock
+index a348b1e..fb68cf5 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -11,6 +11,15 @@ dependencies = [
+  "memchr",
+ ]
+ 
++[[package]]
++name = "alloca"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5a7d05ea6aea7e9e64d25b9156ba2fee3fdd659e34e41063cd2fc7cd020d7f4"
++dependencies = [
++ "cc",
++]
++
+ [[package]]
+ name = "anes"
+ version = "0.1.6"
+@@ -19,9 +28,9 @@ checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
+ 
+ [[package]]
+ name = "anstyle"
+-version = "1.0.14"
++version = "1.0.15"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
++checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+ 
+ [[package]]
+ name = "anyhow"
+@@ -49,9 +58,9 @@ checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+ 
+ [[package]]
+ name = "byteorder"
+-version = "1.5.0"
++version = "1.5.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
++checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
+ 
+ [[package]]
+ name = "cast"
+@@ -59,6 +68,16 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
+ 
++[[package]]
++name = "cc"
++version = "1.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
++dependencies = [
++ "find-msvc-tools",
++ "shlex",
++]
++
+ [[package]]
+ name = "cfg-if"
+ version = "1.0.5"
+@@ -119,10 +138,11 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+ 
+ [[package]]
+ name = "criterion"
+-version = "0.7.0"
++version = "0.8.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e1c047a62b0cc3e145fa84415a3191f628e980b194c2755aa12300a4e6cbd928"
++checksum = "950046b2aa2492f9a536f5f4f9a3de7b9e2476e575e05bd6c333371add4d98f3"
+ dependencies = [
++ "alloca",
+  "anes",
+  "cast",
+  "ciborium",
+@@ -131,6 +151,7 @@ dependencies = [
+  "itertools 0.13.0",
+  "num-traits",
+  "oorandom",
++ "page_size",
+  "regex",
+  "serde",
+  "serde_json",
+@@ -140,9 +161,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "criterion-plot"
+-version = "0.6.0"
++version = "0.8.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9b1bcc0dc7dfae599d84ad0b1a55f80cde8af3725da8313b528da95ef783e338"
++checksum = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea"
+ dependencies = [
+  "cast",
+  "itertools 0.13.0",
+@@ -160,11 +181,17 @@ version = "1.19.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+ 
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
++
+ [[package]]
+ name = "goblin"
+-version = "0.10.3"
++version = "0.10.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "51876e3748c4a347fe65b906f2b1ae46a1e55a497b22c94c1f4f2c469ff7673a"
++checksum = "17582616a7718cca54cec18e534a76c7c4aec11a8b9a85695712f262fd15a4c8"
+ dependencies = [
+  "log",
+  "plain",
+@@ -229,13 +256,13 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+ 
+ [[package]]
+ name = "memchr"
+-version = "2.8.3"
++version = "2.8.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+ 
+ [[package]]
+ name = "memdiver"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "memdiver-core",
+  "memdiver-image",
+@@ -244,7 +271,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-core"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "bytemuck",
+  "goblin",
+@@ -257,7 +284,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-image"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "profiling",
+  "thiserror",
+@@ -265,34 +292,34 @@ dependencies = [
+ 
+ [[package]]
+ name = "memdiver-integration-tests"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "libc",
+  "memdiver",
+  "profiling",
+- "windows-sys",
++ "windows-sys 0.101.0",
+ ]
+ 
+ [[package]]
+ name = "memdiver-local"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "bytemuck",
+  "criterion",
+  "memdiver-core",
+  "memdiver-sys",
+  "profiling",
+- "windows-sys",
++ "windows-sys 0.101.0",
+ ]
+ 
+ [[package]]
+ name = "memdiver-sys"
+-version = "0.5.0"
++version = "0.6.0"
+ dependencies = [
+  "bitflags",
+  "libc",
+  "profiling",
+- "windows-sys",
++ "windows-sys 0.101.0",
+ ]
+ 
+ [[package]]
+@@ -310,6 +337,16 @@ version = "11.1.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
+ 
++[[package]]
++name = "page_size"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da"
++dependencies = [
++ "libc",
++ "winapi",
++]
++
+ [[package]]
+ name = "parking_lot"
+ version = "0.12.5"
+@@ -330,7 +367,7 @@ dependencies = [
+  "libc",
+  "redox_syscall",
+  "smallvec",
+- "windows-link",
++ "windows-link 0.2.1",
+ ]
+ 
+ [[package]]
+@@ -454,20 +491,20 @@ dependencies = [
+ 
+ [[package]]
+ name = "scroll_derive"
+-version = "0.13.1"
++version = "0.13.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ed76efe62313ab6610570951494bdaa81568026e0318eaa55f167de70eeea67d"
++checksum = "e1a36a382ed65dbcc0ab47fd5e9a94112417ccd34560a392ef3b7b0f0ec39148"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+- "syn 2.0.119",
++ "syn 3.0.10",
+ ]
+ 
+ [[package]]
+ name = "serde"
+-version = "1.0.229"
++version = "1.0.230"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+ dependencies = [
+  "serde_core",
+  "serde_derive",
+@@ -475,29 +512,29 @@ dependencies = [
+ 
+ [[package]]
+ name = "serde_core"
+-version = "1.0.229"
++version = "1.0.230"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+ dependencies = [
+  "serde_derive",
+ ]
+ 
+ [[package]]
+ name = "serde_derive"
+-version = "1.0.229"
++version = "1.0.230"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+- "syn 3.0.9",
++ "syn 3.0.10",
+ ]
+ 
+ [[package]]
+ name = "serde_json"
+-version = "1.0.154"
++version = "1.0.157"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+ dependencies = [
+  "itoa",
+  "memchr",
+@@ -506,6 +543,12 @@ dependencies = [
+  "zmij",
+ ]
+ 
++[[package]]
++name = "shlex"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
++
+ [[package]]
+ name = "smallvec"
+ version = "1.16.6"
+@@ -525,9 +568,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "syn"
+-version = "3.0.9"
++version = "3.0.10"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -551,7 +594,7 @@ checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+- "syn 3.0.9",
++ "syn 3.0.10",
+ ]
+ 
+ [[package]]
+@@ -580,28 +623,65 @@ dependencies = [
+  "winapi-util",
+ ]
+ 
++[[package]]
++name = "winapi"
++version = "0.3.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
++dependencies = [
++ "winapi-i686-pc-windows-gnu",
++ "winapi-x86_64-pc-windows-gnu",
++]
++
++[[package]]
++name = "winapi-i686-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
++
+ [[package]]
+ name = "winapi-util"
+ version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys",
++ "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "winapi-x86_64-pc-windows-gnu"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
++
+ [[package]]
+ name = "windows-link"
+ version = "0.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+ 
++[[package]]
++name = "windows-link"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
++
+ [[package]]
+ name = "windows-sys"
+ version = "0.61.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+ dependencies = [
+- "windows-link",
++ "windows-link 0.2.1",
++]
++
++[[package]]
++name = "windows-sys"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
++dependencies = [
++ "windows-link 0.101.0",
+ ]
+ 
+ [[package]]
+diff --git a/Cargo.toml b/Cargo.toml
+index 8c85d8e..5e49b97 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ members = ["crates/*"]
+ resolver = "3"
+ 
+ [workspace.package]
+-version = "0.5.0"
++version = "0.6.0"
+ edition = "2024"
+ rust-version = "1.92"
+ authors = ["Nils Feierabend <mztikk@outlook.de>"]
+@@ -15,7 +15,7 @@ categories = ["os", "api-bindings", "development-tools::debugging"]
+ [workspace.dependencies]
+ bytemuck = "1"
+ bitflags = "2"
+-criterion = { version = "0.7", default-features = false, features = [
++criterion = { version = "0.8", default-features = false, features = [
+     "cargo_bench_support",
+ ] }
+ goblin = { version = "0.10", default-features = false, features = [
+@@ -28,7 +28,7 @@ libc = "0.2"
+ memchr = "2"
+ profiling = "1.0.18"
+ thiserror = "2"
+-windows-sys = { version = "0.61", features = [
++windows-sys = { version = "0.101", features = [
+     "Win32_Foundation",
+     "Win32_Security",
+     "Win32_System_Diagnostics_Debug",
+@@ -43,11 +43,11 @@ windows-sys = { version = "0.61", features = [
+     "Win32_System_Threading",
+ ] }
+ 
+-memdiver-core = { path = "crates/memdiver-core", version = "0.5.0" }
+-memdiver-image = { path = "crates/memdiver-image", version = "0.5.0" }
+-memdiver-local = { path = "crates/memdiver-local", version = "0.5.0" }
+-memdiver-sys = { path = "crates/memdiver-sys", version = "0.5.0" }
+-memdiver = { path = "crates/memdiver", version = "0.5.0" }
++memdiver-core = { path = "crates/memdiver-core", version = "0.6.0" }
++memdiver-image = { path = "crates/memdiver-image", version = "0.6.0" }
++memdiver-local = { path = "crates/memdiver-local", version = "0.6.0" }
++memdiver-sys = { path = "crates/memdiver-sys", version = "0.6.0" }
++memdiver = { path = "crates/memdiver", version = "0.6.0" }
+ 
+ [workspace.lints.rust]
+ missing_debug_implementations = "warn"
+diff --git a/README.md b/README.md
+index d4e8d14..45f25d4 100644
+--- a/README.md
++++ b/README.md
+@@ -120,7 +120,7 @@ The crates are published on crates.io:
+ 
+ ```toml
+ [dependencies]
+-memdiver = "0.5"
++memdiver = "0.6"
+ ```
+ 
+ The workspace publishes `memdiver` (the façade), `memdiver-core` (safe API),
+@@ -135,7 +135,7 @@ Most users only need `memdiver`.
+ ### Optional Windows direct syscalls
+ 
+ ```toml
+-memdiver = { version = "0.5", features = ["windows-direct-syscalls"] }
++memdiver = { version = "0.6", features = ["windows-direct-syscalls"] }
+ ```
+ 
+ On x86_64 Windows and i686 Wine this uses raw x64 system calls for process and
+@@ -167,7 +167,7 @@ or on one crate (it also enables the crates below it). The feature ships from
+ 0.5.0:
+ 
+ ```toml
+-memdiver = { version = "0.5", features = ["profile-with-puffin"] }
++memdiver = { version = "0.6", features = ["profile-with-puffin"] }
+ # The application calls the `profiling`/puffin API itself, so it depends on
+ # `profiling` directly, with the same backend feature (1.0.18 or newer):
+ profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
+diff --git a/STATUS.md b/STATUS.md
+index 078c9ed..dc24987 100644
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1,7 +1,7 @@
+ # Extraction status
+ 
+-- Previous pushed commit: `58d4950` (`chore: prepare release 0.5.0`).
+-- Previous review task: `md-release-0-5-0` (see `reports/reviews/md-release-0-5-0.md`).
+-- Current task: `md-windows-direct-syscalls`: add the default-off `windows-direct-syscalls` feature so Windows process and memory operations use raw x64 system calls (x86_64 Windows, i686 Wine) instead of the hookable Win32/ntdll wrappers, with validated SSN resolution, a startup canary and a fail-closed `Unsupported` result (never a Win32 fallback). Native 32-bit Windows and WOW64 are unsupported.
++- Previous pushed commit: `092ae94` (`feat: add windows-direct-syscalls for process and memory operations`).
++- Previous review task: `md-windows-direct-syscalls` (see `reports/reviews/md-windows-direct-syscalls.md`).
++- Current task: `md-release-0-6-0` (DL-010): upgrade workspace dependencies to latest (`windows-sys` 0.101, `criterion` 0.8, compatible lockfile updates), bump the workspace and all five publishable crates to 0.6.0, and cut the CHANGELOG section covering `windows-direct-syscalls` and the dependency upgrades. MSRV remains 1.92. Publishing follows the approved, pushed commit.
+ - Completed phases: setup, P1, P2, P3, P4, P5, P6, P7.
+-- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready, and the 0.5.0 cascade (DL-009) once each repository's gate and review pass. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
++- Active constraints: source repositories are read-only; every commit requires a blocking extraction review, capped at 5 reviews per commit with the reviewer told the count and the cap (DL-007), with no written-evidence layer and a reviewer that reports only concrete defects (DL-008); the owner authorized publishing 0.4.0 once ready, the 0.5.0 cascade (DL-009), and the 0.6.0 cascade (DL-010) once each repository's gate and review pass. DL-005 (earlier task) records two relaxations of AGENTS.md rules: the MSRV raise (1.85 -> 1.92) and one exception to invariant 19 (allocation-free `read_into` does not hold while the opt-in `profile-with-puffin` feature has puffin recording).
+diff --git a/docs/extraction/DECISION_LOG.md b/docs/extraction/DECISION_LOG.md
+index db81ef5..c7eb1ec 100644
+--- a/docs/extraction/DECISION_LOG.md
++++ b/docs/extraction/DECISION_LOG.md
+@@ -76,3 +76,12 @@ Owner-directed feature, recorded because it is outside the extraction plan and c
+ 3. Breaking change, accepted by the owner: `PeError` becomes `#[non_exhaustive]` (AGENTS.md already says error enum additions are non-exhaustive) and gains `BadRelocations` and `CannotRelocate`. The next release is therefore 0.5.0. `memdiver-call`/`memdiver-inject` (which wraps `PeError`) and `hookrys` require `memdiver` 0.4, so they are re-released against 0.5.0 in their own repositories. Otherwise a consumer would link two `memdiver` copies, and with them two guarded-read exception handlers in one process. The owner authorized pushing and publishing that cascade once each repository's gate and review pass.
+ 4. Evidence: synthetic PE32 and PE32+ tables (all fail-closed paths, straddling fields, loaded layout, a hostile-mutation sweep). Decoding the two sandbox Metin2 clients and the 38 other PE files beside them succeeds, and an independent decoder gives the same counts (945,126 and 1,362,622 relocations). A Windows integration test compares every relocated field in the fixture's read-only sections with the live module. Wine rebased both fixtures (x86-64 to 0x7ff78b3e0000, x86 to 0xe40000), and all 1,760 and 12,450 fields matched the loader.
+ 5. Unchanged: `memdiver-image` stays `forbid(unsafe_code)`, performs no I/O and never panics on input. No existing check or rule is weakened.
++
++## DL-010: dependency upgrades and the 0.6.0 release cascade
++
++Owner-directed maintenance release (2026-12-09).
++
++1. Dependencies upgraded to latest: `windows-sys` 0.61 -> 0.101, `criterion` (dev-dependency of `memdiver-local`) 0.7 -> 0.8, and compatible lockfile updates (`goblin` 0.10.7, `memchr` 2.8.4, `serde` 1.0.230, `serde_json` 1.0.157, and transitive crates). No source changes were required. Because `criterion` 0.8 unconditionally builds `alloca` 0.4 via `cc` even under `cargo check --all-targets`, `.github/workflows/ci.yml`'s `msrv` job now installs `gcc-mingw-w64-x86-64` for its `x86_64-pc-windows-gnu` check, and `AGENTS.md` documents the MinGW-w64 cross-compiler requirement for `just windows-check`/`windows-clippy`/`windows-default`.
++2. MSRV remains **1.92**: `windows-sys` 0.101.0 (MSRV 1.85) and `criterion` 0.8.2 (MSRV 1.86) and all updated transitive dependencies compile cleanly under `cargo +1.92.0` on Linux, `x86_64-pc-windows-gnu`, and `i686-pc-windows-gnu`.
++3. Version bump: all five publishable workspace crates (`memdiver-sys`, `memdiver-image`, `memdiver-core`, `memdiver-local`, `memdiver`) move to **0.6.0**, shipping `windows-direct-syscalls` (whose `memdiver-sys` helpers now return `Result`, breaking for direct `memdiver-sys` callers) alongside `windows-sys` 0.101.
++4. Owner authorization: publish the 0.6.0 cascade (`memdiver` -> `hookrys` -> `memdiver-call`/`memdiver-inject`, then downstream consumers `wow-multihack`, `shenlong`, `grimoire`) once each repository's quality gate and independent review pass. No existing rule, lint, or invariant is weakened.
+### END DIFF
