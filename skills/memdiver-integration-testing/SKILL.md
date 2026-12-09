@@ -5,7 +5,7 @@ description: Use when adding or debugging end-to-end tests for memdiver, extendi
 
 # End-to-end testing
 
-Read [AGENTS.md](../../../AGENTS.md) and the
+Read [AGENTS.md](../../AGENTS.md) and the
 `memdiver-platform-backends` skill first. End-to-end tests live in
 `crates/memdiver-integration-tests` and use only the public `memdiver` API.
 

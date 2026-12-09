@@ -583,7 +583,7 @@ across adjacent mappings and after process exit, errors, and concurrent access.
 
 Windows behaviour is type-checked and linted on Linux via the
 `x86_64-pc-windows-gnu` target and fully executed on Windows in CI. See
-[AGENTS.md](AGENTS.md) and the skills under [`.dsh/skills`](.dsh/skills) for the
+[AGENTS.md](AGENTS.md) and the skills under [`skills`](skills) for the
 development rules.
 
 ### Workspace layout

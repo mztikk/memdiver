@@ -50,6 +50,68 @@ Never merge or commit:
 * new `unsafe` without a `// SAFETY:` justification,
 * generated artifacts (`target/`, editor state, coverage output).
 
+## Independent review gate
+
+Every commit requires an `APPROVED` verdict from an independent reviewer that did
+not write the code. Self-approval is not a review. Load the
+`memdiver-review-gate` skill before every commit.
+
+* **Native read-only subagent dispatch.** The executing agent dispatches the
+  reviewer as a read-only subagent through its own native mechanism: Hermes
+  `delegate_task`, Claude Code `.claude/agents/reviewer.md`, Kimi Code
+  `.kimi-code/agents/reviewer.md` (both definitions have only `Read`, `Grep`,
+  `Glob` — never add `Bash`), DeepSeek Harness `subagent`, or Antigravity
+  read-only subagent (`define_subagent` with `EnableWriteTools: false`,
+  `EnableMCPTools: false`, `EnableSubagentTools: false` and `invoke_subagent`).
+  Never shell out to another agent's CLI for reviews. The reviewer must not
+  modify, stage, commit, or push; read-only inspection (including read-only
+  shell commands such as `git status`, `git diff`, `git log` where the harness
+  provides a shell) is allowed and does not invalidate the review. Where the
+  runtime cannot restrict a subagent's tools, audit the transcript after the
+  run; a review that changes the worktree or index is not an approval.
+* **Never wait by sleeping or polling.** After dispatching the reviewer through
+  the native subagent mechanism, end the turn and let the harness notify you
+  when the verdict arrives. Do not run `sleep`, repeated status/output checks,
+  or shell loops to watch for it.
+* **Max 5 review rounds per commit.** Every dispatch states the round and the
+  cap (e.g., `"review 2 of 5 — three rounds left"`), and round 5 states that it
+  is final so the reviewer reports every remaining `BLOCKER` and `MAJOR` now. A
+  sixth round is not run: if round 5 still returns `CHANGES REQUIRED` with a
+  `BLOCKER` or `MAJOR`, do not commit — stop and report the blocker to the
+  owner. A dispatch that fails to return a verdict (outage, quota, error) or
+  fails the read-only audit does not count against the budget and is
+  redispatched on the same staged diff.
+* **Lean reviewer.** `BLOCKER` or `MAJOR` only for a concrete defect in shipped
+  behaviour, a broken invariant or unsafe soundness bug, a check or test that
+  would pass wrongly, or an unapproved weakening of the gate/rules/lints.
+  Wording, formatting, hypothetical hardening, and host noise (such as
+  Wine/Mesa Vulkan notices) are `MINOR` or omitted. The reviewer does not audit
+  historical `reports/` beyond gate integrity.
+* **Staged diff hash and short record (no snapshot files).** Stage exactly the
+  intended changes, run the quality gate on the staged tree, and compute the
+  reviewed diff SHA-256 with `git diff --cached | sha256sum`. Do not create
+  `.diff` snapshot files, manifests, attestations, saved CI logs, or
+  `round-<n>.md`. After `APPROVED`, write the short record
+  `reports/reviews/<task>.md` (reviewed diff SHA-256, base SHA, `"N of 5"`,
+  reviewer runner/model, verdict, and findings with dispositions) and stage only
+  that record before committing. Any other edit after approval invalidates the
+  review and requires a new round.
+* **Fix and disposition.** Fix `BLOCKER` and `MAJOR` findings with the smallest
+  change needed (no extra machinery) and re-review on the next round. `MINOR`
+  findings are fixed or waived in writing in the review record.
+* **Gate integrity.** Weakening the reviewer definition, `memdiver-review-gate`,
+  these standing rules, or workspace lints/checks requires explicit owner
+  approval and a note in the commit message. The reviewer treats an unapproved
+  weakening as `BLOCKER`.
+
+## Skills (load before the matching work)
+
+| Skill | Use when |
+|---|---|
+| `memdiver-review-gate` | Before every commit, push, or release: quality gates, independent review rounds (max 5), review record, and commit flow. |
+| `memdiver-platform-backends` | Implementing or modifying Linux procfs/ELF or Windows/Wine/direct-syscall backend code. |
+| `memdiver-integration-testing` | Writing or debugging fixture-based integration tests. |
+
 ## Architecture
 
 ```text
@@ -425,14 +487,16 @@ When adding a public operation, add:
 5. a row update in the README feature matrix,
 6. a Windows cross-check/clippy run.
 
-## Review checklist before every commit
+## Pre-review self-check and commits
 
-Do this deliberately; do not skip it because the diff is small.
+Before dispatching the independent reviewer (`memdiver-review-gate`), verify the
+staged tree deliberately; do not skip this because the diff is small:
 
-1. Read the entire diff (`git diff --cached`). Check for debug leftovers,
-   unrelated changes, and missing docs.
-2. Re-run `just check` and `just ci` after the final edit. Tests must pass on
-   the exact tree being committed.
+1. Read the entire staged diff (`git diff --cached`). Check for debug
+   leftovers, unrelated changes, and missing docs.
+2. Re-run `just check` and `just ci` (plus `just wine-test` when touching
+   Windows/Wine code) after the final edit. Tests must pass on the exact staged
+   tree being reviewed and committed.
 3. Re-audit every `unsafe` block: pointer validity, length validity, ownership,
    error paths, `Send`/`Sync` implications.
 4. Walk the error paths: does every failure keep context and the OS source?
@@ -441,17 +505,20 @@ Do this deliberately; do not skip it because the diff is small.
    for drift. New public operations need a matrix row and an integration test.
 6. Confirm tests actually exercise new behaviour; a test that cannot fail is a
    liability.
-7. Verify `cargo fmt --all -- --check` and `cargo clippy ... -D warnings` are
-   clean for the host and the Windows target.
+7. Run the independent review gate (`memdiver-review-gate`, max 5 rounds),
+   record the verdict in `reports/reviews/<task>.md`, and stage only that
+   record after `APPROVED`.
 8. Use a focused commit message (`feat:`, `fix:`, `test:`, `docs:`, `chore:`),
-   no generated files, no `target/`.
+   naming the gate recipes run, any check that could not run locally, and the
+   review record path. No generated files, no `target/`, no `.diff` snapshots.
 
 ## Commits and publishing
 
 * Keep commits logically scoped. Tests and implementation for one change belong
   together; documentation-only changes can be separate.
-* Do not commit if any gate fails. If a platform check is unavailable locally,
-  state that in the commit body and rely on CI.
+* Do not commit if any gate fails or without an independent `APPROVED` review
+  within the 5-round cap. If a platform check is unavailable locally, state
+  that in the commit body and rely on CI. Never force-push.
 * Version bumps follow SemVer. Error enum additions are non-exhaustive and may
   be minor. Removing or renaming public items is a breaking change.
 * The façade is intended to be published as `memdiver`, with `memdiver-core`

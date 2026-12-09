@@ -5,7 +5,7 @@ description: Use when adding or changing an operating-system operation in memdiv
 
 # Working on the platform backends
 
-Read [AGENTS.md](../../../AGENTS.md) first. This skill covers the concrete
+Read [AGENTS.md](../../AGENTS.md) first. This skill covers the concrete
 workflow for `crates/memdiver-sys`. OS-facing unsafe also belongs here;
 `memdiver-local` separately owns in-process unsafe code.
 
