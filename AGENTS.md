@@ -29,17 +29,19 @@ the x64 syscall ABI and must pass the same canary and integration suite; native
 32-bit Windows and WOW64 return `Unsupported` rather than falling back.
 
 Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
---locked`), one process per test, configured in `.config/nextest.toml` (DL-006).
+--locked`), one process per test, configured in `.config/nextest.toml`.
 Doc tests stay on `cargo test --doc` (nextest does not run them). Never enable
 nextest `retries` to make a flaky test pass.
 
-`just ci` runs all of the above. If the Windows targets are not installed,
+`just ci` runs all of the above across all workspace crates; add recipes rather
+than ad-hoc commands. If the Windows targets are not installed,
 install them with `rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu`;
 do not silently skip the check. Because the dev-dependency `criterion` 0.8
 builds `alloca`'s C shim during `--all-targets` checks, Windows cross-checks
 (`just windows-check`, `just windows-clippy`, `just windows-default`) also
 require MinGW-w64 (`x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc`). A
-commit message must state which gate could not be run locally.
+commit message must state which gate could not be run locally, and record Wine
+and i686 results in the commit body when run.
 
 Never merge or commit:
 
@@ -167,12 +169,54 @@ error context, allocation decisions) to `memdiver-sys`, is an architecture bug.
     coherence is guaranteed only on x86/x86_64; on other architectures,
     including ARM64, callers must not assume patched code is visible. A
     cache-flush operation is not provided yet.
+19. **Zero-allocation `Memory::read_into`.** The `Memory` trait's `read_into`
+    fills a caller-owned buffer and never allocates per call. Consumers'
+    object-manager loops run under Wine, where a syscall per field is already
+    too slow; an implementation that allocates a `Vec` per read is a regression.
+    Trait methods remain object-safe where possible, but generic callers must
+    not be forced through `dyn`. The one recorded exception is the optional
+    `profile-with-puffin` feature: while puffin is recording, its scopes on the
+    transfer paths append to puffin's own buffers, which allocate. With the
+    feature off, or puffin switched off, the guarantee is unchanged, and reads
+    through a `DirectSession` never open a scope (not even on a region-cache
+    miss).
+20. **Generic slice pattern scanning.** `Pattern` slice scanning is public and
+    deterministic. `find_unique` returns an error on zero or multiple matches
+    and names the pattern. Patterns carry no game data; anchors and RVAs belong
+    to consumers.
+21. **Generic signature resolution.** Signature resolution (`Resolve` steps over
+    a matched pattern) carries no game-specific section names, build numbers, or
+    anchor names. It validates operand offsets and instruction bounds before
+    reading, and fails closed on out-of-range or overflow.
+22. **Bounds-checked PE parsing.** `memdiver-image` parses borrowed bytes with
+    bounds checks on every header, section, and directory access. Truncated or
+    hostile input returns an error, never a panic. It accepts both file bytes
+    and copied memory.
+23. **Explicit in-process read modes.** `memdiver-local` offers three explicit
+    read modes (current-process `ReadProcessMemory`, direct copy with cached
+    `VirtualQuery` regions, and i686 guarded copy). Each mode's failure modes
+    are documented; the guarded copy's vectored exception handler is installed
+    once and never removed. The direct reader's cache must be invalidated
+    exactly when target code can run again.
+24. **Unaligned local typed accessors.** Local raw typed accessors use unaligned
+    reads/writes only. Never create a reference to a foreign `T`, and never
+    require the target's alignment.
+25. **Allocation policy stays in `memdiver-core`.** Allocation policy
+    (near-window search, alignment, retries) lives in `memdiver-core`;
+    `memdiver-sys` only wraps OS calls. `allocate_near` returns an owning handle
+    that frees exactly once. Protection changes restore the exact previous value
+    on every exit path, including errors.
+26. **Verified Wine/Proton discovery.** Wine/Proton discovery extends, not
+    replaces, process pinning: a candidate is accepted only after its identity
+    and image name are verified against the opened handle. Unreadable `/proc`
+    fields are not matches.
 
 ## Unsafe code policy
 
 `memdiver`, `memdiver-core` and `memdiver-image` are
 `#![forbid(unsafe_code)]`. All `unsafe` lives in `memdiver-sys` and
-`memdiver-local`.
+`memdiver-local` (`memdiver-local` enforces `#![deny(missing_docs)]` and
+`unsafe_op_in_unsafe_fn = "deny"`).
 
 * Every `unsafe` block starts with a `// SAFETY:` comment naming the invariant
   that makes it sound.
@@ -362,9 +406,12 @@ Tests live at the lowest level that can observe the behaviour:
 * Concurrency tests must avoid overlapping writes to the same bytes. Reads may
   overlap freely.
 * Every platform-specific path needs either a Linux test, a Windows test, or a
-  documented reason why it can only be observed in CI. Windows-only code must
-  at least compile under `cargo check --workspace --all-targets --target
-  x86_64-pc-windows-gnu` and pass `cargo clippy` for that target.
+  documented reason why it can only be observed in CI. Pure modules (patterns,
+  image, signature resolution) must be covered by host tests on Linux; Windows
+  mechanisms get cross-checks (`x86_64-pc-windows-gnu` and
+  `i686-pc-windows-gnu`) and Wine runs. Windows-only code must at least compile
+  under `cargo check --workspace --all-targets --target x86_64-pc-windows-gnu`
+  and pass `cargo clippy` for that target.
 * Do not add tests that require root, ptrace of a non-descendant, or a
   particular container capability. CI runs as an ordinary user.
 
@@ -421,31 +468,3 @@ Do this deliberately; do not skip it because the diff is small.
 * Do not use language or standard-library features newer than the MSRV in
   library code. Test-only code may still be constrained by the CI MSRV job;
   prefer the same limits everywhere.
-
-## New workspace layout
-
-```text
-memdiver (façade, examples)  ->  memdiver-core (safe API)      ->  memdiver-sys (OS)
-                             ->  memdiver-image (PE32/PE32+ over &[u8])
-                             ->  memdiver-local (in-process, unsafe allowed)
-memdiver-integration-tests   ->  public API only, fixture binary
-```
-
-`memdiver-image` and `memdiver-local` are peers of `memdiver-core`, not modules inside it. `memdiver-local` and `memdiver-sys` own all `unsafe`. `memdiver`, `memdiver-core` and `memdiver-image` remain `#![forbid(unsafe_code)]`.
-
-## New invariants
-
-19. The `Memory` trait's `read_into` fills a caller-owned buffer and never allocates per call. Consumers' object-manager loops run under Wine, where a syscall per field is already too slow; an implementation that allocates a `Vec` per read is a regression. Trait methods remain object-safe where possible but generic callers must not be forced through `dyn`. The one recorded exception (DL-005) is the optional `profile-with-puffin` feature: while puffin is recording, its scopes on the transfer paths append to puffin's own buffers, which allocate. With the feature off, or puffin switched off, the guarantee is unchanged, and reads through a `DirectSession` never open a scope (not even on a region-cache miss).
-20. `Pattern` slice scanning is public and deterministic. `find_unique` returns an error on zero or multiple matches and names the pattern. Patterns carry no game data; anchors and RVAs belong to consumers.
-21. Signature resolution (`Resolve` steps over a matched pattern) is generic: no game-specific section names, build numbers or anchor names. It validates operand offsets and instruction bounds before reading, and fails closed on out-of-range or overflow.
-22. `memdiver-image` parses borrowed bytes with bounds checks on every header, section and directory access. Truncated or hostile input returns an error, never a panic. It accepts both file bytes and copied memory.
-23. `memdiver-local` offers three explicit read modes (current-process `ReadProcessMemory`, direct copy with cached `VirtualQuery` regions, and i686 guarded copy). Each mode's failure modes are documented; the guarded copy's vectored exception handler is installed once and never removed. The direct reader's cache must be invalidated exactly when game code can run again, following Grimoire's existing rule.
-24. Local raw typed accessors use unaligned reads/writes only. Never create a reference to a foreign `T`, and never require the target's alignment.
-25. Allocation policy (near-window search, alignment, retries) lives in `memdiver-core`; `memdiver-sys` only wraps OS calls. `allocate_near` returns an owning handle that frees exactly once. Protection changes restore the exact previous value on every exit path, including errors.
-26. Wine/Proton discovery extends, not replaces, process pinning: a candidate is accepted only after its identity and image name are verified against the opened handle. Unreadable `/proc` fields are not matches.
-
-## Lint and gate additions
-
-- `memdiver-local`: `#![deny(missing_docs)]`, `unsafe_op_in_unsafe_fn = "deny"`, `// SAFETY:` on every unsafe block.
-- Host tests must cover the pure modules (patterns, image, signature resolution) on Linux. Windows mechanisms get cross-checks and Wine runs on i686 and x86_64.
-- `just ci` includes the new crates; add recipes rather than ad-hoc commands. State Wine and i686 results in the commit body (DL-008).

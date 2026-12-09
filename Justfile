@@ -80,14 +80,6 @@ package:
     cargo package --list --allow-dirty -p memdiver-core
     cargo package --list --allow-dirty -p memdiver
 
-# Stage the current change and create its blocking-review snapshot.
-snapshot id:
-    bash scripts/review-snapshot.sh snapshot {{id}}
-
-# Verify that the staged change equals its reviewed snapshot.
-snapshot-check id:
-    bash scripts/review-snapshot.sh check {{id}}
-
 # Benchmark memdiver-local with the profiling scopes compiled out.
 bench-local:
     cargo bench -p memdiver-local --bench local_reads -- --save-baseline off
