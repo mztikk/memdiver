@@ -132,7 +132,8 @@ State the SHA-256 in the reviewer dispatch and review record. Do **not** create
    `docs:`, `chore:`, `refactor:`, `perf:`). In the commit body, state which
    gate recipes ran and their results (including any check unavailable locally)
    and cite `Reviewed: reports/reviews/<task>.md (<N> of 5, APPROVED)`.
-5. Push only when requested or appropriate for the task; never force-push.
+5. Push `main` to `origin` after committing; a task is not finished until
+   committed and pushed. Never force-push.
 
 ## Invariant checklist for reviewers and implementers
 

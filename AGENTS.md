@@ -99,6 +99,10 @@ not write the code. Self-approval is not a review. Load the
 * **Fix and disposition.** Fix `BLOCKER` and `MAJOR` findings with the smallest
   change needed (no extra machinery) and re-review on the next round. `MINOR`
   findings are fixed or waived in writing in the review record.
+* **Commit and push.** Commit and push to `origin main` after every task whose
+  gate and review pass; a task is not finished until committed and pushed.
+  State in the commit body which gate recipes ran, any check unavailable
+  locally, and the review record path. Never force-push.
 * **Gate integrity.** Weakening the reviewer definition, `memdiver-review-gate`,
   these standing rules, or workspace lints/checks requires explicit owner
   approval and a note in the commit message. The reviewer treats an unapproved
@@ -517,8 +521,10 @@ staged tree deliberately; do not skip this because the diff is small:
 * Keep commits logically scoped. Tests and implementation for one change belong
   together; documentation-only changes can be separate.
 * Do not commit if any gate fails or without an independent `APPROVED` review
-  within the 5-round cap. If a platform check is unavailable locally, state
-  that in the commit body and rely on CI. Never force-push.
+  within the 5-round cap. Commit and push to `origin main` after every task
+  whose gate and review pass; a task is not finished until committed and
+  pushed. If a platform check is unavailable locally, state that in the commit
+  body and rely on CI. Never force-push.
 * Version bumps follow SemVer. Error enum additions are non-exhaustive and may
   be minor. Removing or renaming public items is a breaking change.
 * The façade is intended to be published as `memdiver`, with `memdiver-core`
