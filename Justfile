@@ -80,6 +80,10 @@ package:
     cargo package --list --allow-dirty -p memdiver-core
     cargo package --list --allow-dirty -p memdiver
 
+# Benchmark slice pattern scans on random and repeated bytes.
+bench-pattern:
+    cargo bench -p memdiver-core --bench pattern_scan
+
 # Benchmark memdiver-local with the profiling scopes compiled out.
 bench-local:
     cargo bench -p memdiver-local --bench local_reads -- --save-baseline off

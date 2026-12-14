@@ -3,7 +3,6 @@
 use crate::profile::profile_scope;
 use std::mem::size_of;
 
-use memchr::memchr;
 use memdiver_sys::ErrorKind as OsErrorKind;
 
 use crate::{Address, Error, Module, Pattern, Process, Result, ScanOptions};
@@ -444,69 +443,28 @@ fn scan_buffer(
     hits: &mut Vec<Address>,
 ) -> Result<()> {
     profile_scope!("scan_chunk");
-    let pattern_len = pattern.len();
-    if pattern_len == 0 || pattern_len > buffer.len() {
+    if hits.len() >= limit {
         return Ok(());
     }
-    let last_start = buffer.len() - pattern_len;
     let alignment = options.alignment().max(1) as u64;
-    let base_value = base.get();
-
-    if pattern.is_all_wildcards() {
-        // Every aligned start matches; avoid comparing the pattern at every
-        // byte, which is quadratic for a large wildcard run.
-        let mut candidate = 0usize;
-        while candidate <= last_start && hits.len() < limit {
-            let Some(absolute) = base_value.checked_add(candidate as u64) else {
-                break;
-            };
-            if alignment == 1 || absolute % alignment == 0 {
-                hits.try_reserve(1).map_err(|source| Error::Allocation {
-                    len: size_of::<Address>().saturating_mul(hits.len().saturating_add(1)),
-                    source,
-                })?;
-                hits.push(Address::new(absolute));
-            }
-            candidate += 1;
-        }
-        return Ok(());
-    }
-
-    let mut search = 0usize;
-
-    while search <= last_start && hits.len() < limit {
-        let candidate = if let Some((anchor_index, needle)) = pattern.anchor() {
-            let Some(anchor_start) = search.checked_add(anchor_index) else {
-                break;
-            };
-            let anchor_end = last_start + anchor_index;
-            if anchor_start > anchor_end {
-                break;
-            }
-            let Some(relative) = memchr(needle, &buffer[anchor_start..=anchor_end]) else {
-                break;
-            };
-            anchor_start + relative - anchor_index
-        } else {
-            search
-        };
-
-        let Some(absolute) = base_value.checked_add(candidate as u64) else {
-            break;
+    let mut result = Ok(());
+    pattern.visit_candidates(buffer, |candidate| {
+        let Some(absolute) = base.get().checked_add(candidate as u64) else {
+            return false;
         };
         if (alignment == 1 || absolute % alignment == 0) && pattern.matches_at(buffer, candidate) {
-            hits.try_reserve(1).map_err(|source| Error::Allocation {
-                len: size_of::<Address>().saturating_mul(hits.len().saturating_add(1)),
-                source,
-            })?;
-            hits.push(Address::new(absolute));
-            if hits.len() >= limit {
-                break;
+            if let Err(source) = hits.try_reserve(1) {
+                result = Err(Error::Allocation {
+                    len: size_of::<Address>().saturating_mul(hits.len().saturating_add(1)),
+                    source,
+                });
+                return false;
             }
+            hits.push(Address::new(absolute));
         }
-        search = candidate + 1;
-    }
-    Ok(())
+        hits.len() < limit
+    });
+    result
 }
 
 #[cfg(test)]
@@ -638,6 +596,24 @@ mod tests {
             .copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF, 0x11, 0x22, 0x33, 0x44]);
         let hits = run_scan(&data, &pattern, &ScanOptions::default(), 10);
         assert_eq!(hits, vec![Address::new(BASE + position as u64)]);
+    }
+
+    #[test]
+    fn masked_matches_span_chunks_with_alignment_and_limit() {
+        let pattern = Pattern::parse("A? ?? ?B").expect("pattern");
+        let mut data = vec![0; SCAN_CHUNK + 256];
+        for start in [
+            SCAN_CHUNK - 1,
+            SCAN_CHUNK + 5,
+            SCAN_CHUNK + 63,
+            SCAN_CHUNK + 127,
+        ] {
+            data[start..start + 3].copy_from_slice(&[0xaf, 0, 0xcb]);
+        }
+        let options = ScanOptions::new().with_alignment(4);
+        let hits = run_scan_at(BASE + 1, &data, &pattern, &options, 2);
+        let boundary = BASE + SCAN_CHUNK as u64;
+        assert_eq!(hits, [Address::new(boundary), Address::new(boundary + 64)]);
     }
 
     #[test]

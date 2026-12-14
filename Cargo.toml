@@ -28,6 +28,7 @@ libc = "0.2"
 memchr = "2"
 profiling = "1.0.18"
 thiserror = "2"
+wide = "1.8"
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",

@@ -10,6 +10,7 @@ repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
+exclude = ["benches/"]
 
 [features]
 testing = []
@@ -32,8 +33,16 @@ goblin.workspace = true
 memchr.workspace = true
 profiling = { workspace = true, optional = true }
 thiserror.workspace = true
+wide.workspace = true
 memdiver-image.workspace = true
 memdiver-sys.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "pattern_scan"
+harness = false
 
 [lints]
 workspace = true

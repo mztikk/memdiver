@@ -274,12 +274,14 @@ name = "memdiver-core"
 version = "0.6.0"
 dependencies = [
  "bytemuck",
+ "criterion",
  "goblin",
  "memchr",
  "memdiver-image",
  "memdiver-sys",
  "profiling",
  "thiserror",
+ "wide",
 ]
 
 [[package]]
@@ -621,6 +623,15 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

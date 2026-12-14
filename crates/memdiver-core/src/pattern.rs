@@ -2,9 +2,16 @@
 
 use std::fmt;
 
-use memchr::memchr_iter;
+use memchr::{memchr, memchr_iter};
+use wide::u8x64;
 
 use crate::{Error, Result};
+
+const SIMD_LANES: usize = u8x64::LANES as usize;
+const SIMD_ENABLED: bool = cfg!(any(
+    target_feature = "sse2",
+    all(target_arch = "aarch64", target_feature = "neon")
+));
 
 const MAX_PATTERN_LEN: usize = 1024 * 1024;
 
@@ -21,12 +28,14 @@ const MAX_PATTERN_LEN: usize = 1024 * 1024;
 /// ```
 ///
 /// Slice searches return byte offsets, report overlapping matches in ascending
-/// order, and share the same matcher used by process-memory scans.
+/// order, and share the same matcher used by process-memory scans. On SSE2
+/// and AArch64 NEON targets, the scanner filters blocks of possible starts
+/// with SIMD before checking each surviving match against the full pattern.
 #[derive(Clone, Debug)]
 pub struct Pattern {
     bytes: Vec<u8>,
     masks: Vec<u8>,
-    anchor: Option<(usize, u8)>,
+    probes: Option<(usize, usize)>,
     source: String,
 }
 
@@ -40,7 +49,6 @@ impl Pattern {
     pub fn parse(text: &str) -> Result<Self> {
         let mut bytes = Vec::new();
         let mut masks = Vec::new();
-        let mut anchor = None;
         let mut characters = text.char_indices().peekable();
 
         while let Some((position, character)) = characters.next() {
@@ -89,7 +97,7 @@ impl Pattern {
             } else {
                 return Err(invalid_pattern_character(text, position, character));
             };
-            push_pattern_byte(&mut bytes, &mut masks, &mut anchor, byte, mask)?;
+            push_pattern_byte(&mut bytes, &mut masks, byte, mask)?;
         }
 
         if bytes.is_empty() {
@@ -98,9 +106,9 @@ impl Pattern {
             });
         }
         Ok(Self {
+            probes: select_probes(&bytes, &masks),
             bytes,
             masks,
-            anchor,
             source: text.to_owned(),
         })
     }
@@ -143,10 +151,11 @@ impl Pattern {
             source.push(char::from(HEX[usize::from(byte >> 4)]));
             source.push(char::from(HEX[usize::from(byte & 0x0F)]));
         }
+        let masks = vec![0xFF; bytes.len()];
         Ok(Self {
+            probes: select_probes(bytes, &masks),
             bytes: bytes.to_vec(),
-            masks: vec![0xFF; bytes.len()],
-            anchor: Some((0, bytes[0])),
+            masks,
             source,
         })
     }
@@ -165,13 +174,8 @@ impl Pattern {
         self.bytes.is_empty()
     }
 
-    pub(crate) fn anchor(&self) -> Option<(usize, u8)> {
-        self.anchor
-    }
-
-    /// Returns `true` when every byte is a full wildcard.
-    pub(crate) fn is_all_wildcards(&self) -> bool {
-        self.masks.iter().all(|mask| *mask == 0)
+    fn is_all_wildcards(&self) -> bool {
+        self.probes.is_none()
     }
 
     /// Tests whether the pattern matches at `offset` in `haystack`.
@@ -186,6 +190,9 @@ impl Pattern {
         let Some(window) = haystack.get(offset..end) else {
             return false;
         };
+        if self.is_all_wildcards() {
+            return true;
+        }
         self.bytes
             .iter()
             .zip(&self.masks)
@@ -239,33 +246,99 @@ impl Pattern {
     }
 
     fn visit_matches(&self, haystack: &[u8], mut visit: impl FnMut(usize) -> bool) {
-        if self.bytes.is_empty() || haystack.len() < self.bytes.len() {
+        self.visit_candidates(haystack, |start| {
+            !self.matches_at(haystack, start) || visit(start)
+        });
+    }
+
+    /// Visits possible starts in order until the callback returns false.
+    /// Process scans check absolute alignment before verifying the full pattern.
+    pub(crate) fn visit_candidates(&self, haystack: &[u8], mut visit: impl FnMut(usize) -> bool) {
+        if self.is_empty() || haystack.len() < self.len() {
             return;
         }
-        let last_start = haystack.len() - self.bytes.len();
-        if self.is_all_wildcards() {
-            for start in 0..=last_start {
-                if !visit(start) {
-                    break;
-                }
-            }
+        let count = haystack.len() - self.len() + 1;
+        let Some((a, b)) = self.probes else {
+            (0..count).all(visit);
             return;
-        }
-        if let Some((anchor_index, needle)) = self.anchor {
-            let anchor_end = last_start + anchor_index;
-            for start in memchr_iter(needle, &haystack[anchor_index..=anchor_end]) {
-                if self.matches_at(haystack, start) && !visit(start) {
-                    break;
-                }
-            }
+        };
+
+        // Each lane represents a start. Both shifted slices contain exactly
+        // one byte per legal start, including the last possible match.
+        let primary = &haystack[a..a + count];
+        let tail = if SIMD_ENABLED && count >= SIMD_LANES && (a != b || self.masks[a] != 0xff) {
+            let secondary = &haystack[b..b + count];
+            let Some(tail) = self.visit_blocks(primary, secondary, a, b, &mut visit) else {
+                return;
+            };
+            tail
         } else {
-            for start in 0..=last_start {
-                if self.matches_at(haystack, start) && !visit(start) {
-                    break;
-                }
-            }
+            0
+        };
+
+        // Also handles short inputs, lone exact bytes and non-SIMD targets.
+        if self.masks[a] == 0xff {
+            memchr_iter(self.bytes[a], &primary[tail..]).all(|i| visit(tail + i));
+        } else {
+            (tail..count).all(visit);
         }
     }
+
+    /// Returns the first unprocessed start, or None when the scan is done.
+    fn visit_blocks(
+        &self,
+        primary: &[u8],
+        secondary: &[u8],
+        a: usize,
+        b: usize,
+        visit: &mut impl FnMut(usize) -> bool,
+    ) -> Option<usize> {
+        // An absent exact byte is common in zero-filled pages. Skip the
+        // empty prefix once, then filter candidates in parallel.
+        let first = if self.masks[a] == 0xff {
+            memchr(self.bytes[a], primary)?
+        } else {
+            0
+        };
+        let mask_a = u8x64::splat(self.masks[a]);
+        let mask_b = u8x64::splat(self.masks[b]);
+        let value_a = u8x64::splat(self.bytes[a]) & mask_a;
+        let value_b = u8x64::splat(self.bytes[b]) & mask_b;
+        let (left, remainder) = primary[first..].as_chunks::<SIMD_LANES>();
+        let (right, _) = secondary[first..].as_chunks::<SIMD_LANES>();
+        for (block, (&x, &y)) in left.iter().zip(right).enumerate() {
+            let hits_a = (u8x64::from_array(x) & mask_a).simd_eq(value_a);
+            let hits_b = (u8x64::from_array(y) & mask_b).simd_eq(value_b);
+            let hits = hits_a & hits_b;
+            if !hits.any() {
+                continue;
+            }
+            let base = first + block * SIMD_LANES;
+            let mut bits = hits.to_bitmask();
+            while bits != 0 {
+                if !visit(base + bits.trailing_zeros() as usize) {
+                    return None;
+                }
+                bits &= bits - 1;
+            }
+        }
+        Some(primary.len() - remainder.len())
+    }
+}
+
+/// Prefer an exact byte for memchr, then a different byte to reject runs of
+/// the first value. Compute once, even when scanning many separate chunks.
+fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<(usize, usize)> {
+    let a = masks
+        .iter()
+        .position(|&m| m == 0xff)
+        .or_else(|| masks.iter().position(|&m| m != 0))?;
+    let b = (0..bytes.len())
+        .rev()
+        .find(|&i| (bytes[i] ^ bytes[a]) & masks[i] & masks[a] != 0)
+        .or_else(|| (0..bytes.len()).rev().find(|&i| i != a && masks[i] != 0))
+        .unwrap_or(a);
+    Some((a, b))
 }
 
 impl PartialEq for Pattern {
@@ -322,20 +395,11 @@ impl fmt::Display for FindError {
 
 impl std::error::Error for FindError {}
 
-fn push_pattern_byte(
-    bytes: &mut Vec<u8>,
-    masks: &mut Vec<u8>,
-    anchor: &mut Option<(usize, u8)>,
-    byte: u8,
-    mask: u8,
-) -> Result<()> {
+fn push_pattern_byte(bytes: &mut Vec<u8>, masks: &mut Vec<u8>, byte: u8, mask: u8) -> Result<()> {
     if bytes.len() == MAX_PATTERN_LEN {
         return Err(Error::InvalidPattern {
             reason: format!("pattern is longer than {MAX_PATTERN_LEN} bytes"),
         });
-    }
-    if anchor.is_none() && mask == 0xFF {
-        *anchor = Some((bytes.len(), byte));
     }
     bytes.push(byte);
     masks.push(mask);
@@ -436,7 +500,7 @@ mod tests {
     fn parses_exact_and_wildcard_bytes() {
         let pattern = Pattern::parse("48 8B 05 ?? 4? ?F A?").expect("valid pattern");
         assert_eq!(pattern.len(), 7);
-        assert_eq!(pattern.anchor(), Some((0, 0x48)));
+        assert_eq!(pattern.probes.expect("exact probe").0, 0);
         assert!(pattern.matches_at(&[0x48, 0x8B, 0x05, 0xAA, 0x4F, 0x3F, 0xA1], 0));
         assert!(pattern.matches_at(&[0x48, 0x8B, 0x05, 0x00, 0x4A, 0xFF, 0xAF], 0));
         assert!(!pattern.matches_at(&[0x48, 0x8B, 0x05, 0xAA, 0x5F, 0x3F, 0xA1], 0));
@@ -574,6 +638,77 @@ mod tests {
         assert!(error.to_string().contains("AA"), "{error}");
     }
 
+    #[test]
+    fn shifted_probes_cover_block_edges_and_tail() {
+        let pattern = Pattern::parse("?? A? 12 ?? ?B").expect("pattern");
+        let mut storage = [0; 160];
+        let data = &mut storage[1..];
+        // The first exact byte starts the search at offset 3. It fails the
+        // second probe. Offset 10 passes both probes but fails the full check.
+        data[5] = 0x12;
+        data[12] = 0x12;
+        data[14] = 0x2b;
+        let last = data.len() - pattern.len();
+        for start in [20, 66, 73, 130, 135, last] {
+            data[start..start + 5].copy_from_slice(&[0, 0xaf, 0x12, 0, 0xcb]);
+        }
+        let expected = [20, 66, 73, 130, 135, last];
+        assert_eq!(pattern.find_all(data), expected);
+        assert_eq!(pattern.find_first(data), Some(20));
+        assert!(matches!(
+            pattern.find_unique(data),
+            Err(FindError::Ambiguous {
+                count: 6,
+                first: 20,
+                second: 66,
+                ..
+            })
+        ));
+        if SIMD_ENABLED {
+            // The SIMD filter must reject offset 3 before scalar verification.
+            let mut candidates = Vec::new();
+            pattern.visit_candidates(data, |start| {
+                candidates.push(start);
+                candidates.len() < 2
+            });
+            assert_eq!(candidates, [10, 20]);
+        }
+    }
+
+    #[test]
+    fn dense_overlaps_stop_inside_a_block() {
+        let data = [0xaa; 140];
+        for pattern in [
+            Pattern::exact(&[0xaa, 0xaa]),
+            Pattern::parse("A? ?A").expect("nibbles"),
+            Pattern::parse("?? ?A").expect("one nibble"),
+        ] {
+            assert_eq!(pattern.find_all(&data), (0..139).collect::<Vec<_>>());
+            let mut visited = Vec::new();
+            pattern.visit_matches(&data, |start| {
+                visited.push(start);
+                start < 65
+            });
+            assert_eq!(visited, (0..=65).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn matches_at_the_final_start_for_every_remainder() {
+        for pattern in [
+            Pattern::parse("?? A? ?? ?B").expect("nibbles"),
+            Pattern::parse("?? 12 ?? 34").expect("exact probes"),
+        ] {
+            for count in 1..=2 * SIMD_LANES + 1 {
+                let mut data = vec![0; count + pattern.len() - 1];
+                data[1] = pattern.bytes[1];
+                data[count] = pattern.bytes[1];
+                data[count + 2] = pattern.bytes[3];
+                assert_eq!(pattern.find_all(&data), [count - 1], "{pattern}, {count}");
+            }
+        }
+    }
+
     /// Compares the optimized scanner against a naive implementation over
     /// deterministic pseudo-random haystacks and patterns with and without anchors.
     #[test]
@@ -587,38 +722,40 @@ mod tests {
         };
 
         for _case in 0..200 {
-            let haystack_length = (next() % 64) as usize;
-            let haystack: Vec<u8> = (0..haystack_length).map(|_| (next() % 8) as u8).collect();
+            let haystack_length = (next() % 256) as usize;
+            let haystack: Vec<u8> = (0..haystack_length)
+                .map(|_| (next() as u8) & 0x33)
+                .collect();
             let pattern_length = (next() % 8) as usize + 1;
             let mut bytes = Vec::with_capacity(pattern_length);
             let mut masks = Vec::with_capacity(pattern_length);
-            let mut anchor = None;
-            for index in 0..pattern_length {
+            for _ in 0..pattern_length {
                 let (byte, mask) = match next() % 4 {
                     0 => (0, 0),
-                    1 => ((next() % 8) as u8, 0x0F),
-                    2 => ((next() % 8) as u8, 0xF0),
-                    _ => ((next() % 8) as u8, 0xFF),
+                    1 => (next() as u8 & 0x03, 0x0F),
+                    2 => (next() as u8 & 0x30, 0xF0),
+                    _ => (next() as u8 & 0x33, 0xFF),
                 };
-                if mask == 0xFF && anchor.is_none() {
-                    anchor = Some((index, byte));
-                }
                 bytes.push(byte);
                 masks.push(mask);
             }
             let pattern = Pattern {
+                probes: select_probes(&bytes, &masks),
                 bytes,
                 masks,
-                anchor,
                 source: "generated".to_owned(),
             };
-            let naive: Vec<usize> = if haystack.len() < pattern.len() {
-                Vec::new()
-            } else {
-                (0..=haystack.len() - pattern.len())
-                    .filter(|offset| pattern.matches_at(&haystack, *offset))
-                    .collect()
-            };
+            let naive: Vec<usize> = haystack
+                .windows(pattern.len())
+                .enumerate()
+                .filter(|(_, window)| {
+                    window
+                        .iter()
+                        .enumerate()
+                        .all(|(i, actual)| (actual ^ pattern.bytes[i]) & pattern.masks[i] == 0)
+                })
+                .map(|(offset, _)| offset)
+                .collect();
             assert_eq!(pattern.find_all(&haystack), naive);
             assert_eq!(pattern.find_first(&haystack), naive.first().copied());
         }

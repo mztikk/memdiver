@@ -7,6 +7,12 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Slice and process pattern scans now use a shared SIMD filter on SSE2 and
+  AArch64 NEON builds. The existing `memchr` and scalar paths handle short
+  inputs and other targets. Run `just bench-pattern` to measure slice scans.
+
 ## [0.6.0] - 2026-12-09
 
 ### Breaking changes

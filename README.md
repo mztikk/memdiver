@@ -75,6 +75,11 @@ does not provide yet.
 * **Pattern scanning built in.** Wildcard and nibble-mask patterns can be
   scanned in one module, across every module (`find_pattern`), or across all
   readable memory, with chunked reads, alignment filtering, and result limits.
+  Slice and process scans use the same SIMD filter on builds with SSE2 or
+  AArch64 NEON. It checks up to two masked bytes at 64 possible starts per
+  block, then verifies each candidate against the full pattern. An exact
+  byte lets `memchr` skip an empty prefix. Short inputs, tails and other
+  targets use `memchr` for exact anchors or a scalar search for nibble masks.
 * **Navigation primitives.** Pointer-width detection, pointer-chain resolution,
   bounded C/UTF-16 string reads, and module-at-address lookup turn raw addresses
   into usable values.
@@ -562,6 +567,7 @@ required.
 just check           # fmt, clippy, tests, doc tests, docs
 just ci              # check + Windows cross-check/clippy
 just test            # unit/integration tests only (cargo-nextest)
+just bench-pattern   # Criterion slice scans on random and repeated bytes
 just wine-test       # Windows x86_64 and i686 tests under Wine
 just example         # run the inspection example
 ```
