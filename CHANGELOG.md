@@ -7,6 +7,8 @@ version is bumped for backwards-incompatible changes.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Changed
 
 - UTF-16LE reads check for NUL in blocks of 16 units on SSE2 and AArch64
@@ -16,6 +18,27 @@ version is bumped for backwards-incompatible changes.
 - Slice and process pattern scans now use a shared SIMD filter on SSE2 and
   AArch64 NEON builds. The existing `memchr` and scalar paths handle short
   inputs and other targets. Run `just bench-pattern` to measure slice scans.
+- New dependencies: `memdiver-core` depends on `wide` 1.8, and
+  `memdiver-sys` and `memdiver-image` depend on `memchr` 2. MSRV remains
+  **1.92**.
+
+### Added
+
+- `memdiver_sys::maps_lines` splits a procfs maps snapshot on LF without
+  decoding or trimming path bytes. It is the shared line iterator that
+  `memdiver-core` and `memdiver-local` use.
+
+### Gate
+
+Run on the release tree:
+- `just ci` (`check`, `windows-check`, `windows-clippy`, `windows-default`);
+- `just wine-test` (x86_64 and i686 with `--all-features`);
+- MSRV 1.92 checks (`cargo +1.92.0 check` on Linux, `x86_64-pc-windows-gnu`, and
+  `i686-pc-windows-gnu`, with `--all-features` and default features);
+- `just package` (`cargo package --list` for all five publishable crates);
+- `cargo publish --workspace --dry-run`.
+
+Not run: native Windows and the GitHub Actions jobs.
 
 ## [0.6.0] - 2026-12-09
 
