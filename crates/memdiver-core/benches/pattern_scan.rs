@@ -1,5 +1,8 @@
 //! Full slice searches with pre-parsed patterns. Run with `just bench-pattern`.
 
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -12,14 +15,9 @@ fn main() {
         .measurement_time(Duration::from_secs(2))
         .configure_from_args();
     let mut group = criterion.benchmark_group("pattern/find_all");
-    let mut state = 0xcafe_beefu32;
-    let random: Vec<u8> = (0..1024 * 1024)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as u8
-        })
+    let random: Vec<u8> = support::random_words(0xcafe_beef)
+        .take(1024 * 1024)
+        .map(|word| word as u8)
         .collect();
     let zeros = vec![0; random.len()];
     for (name, text, data) in [
@@ -34,6 +32,18 @@ fn main() {
         group.throughput(Throughput::Bytes(data.len() as u64));
         group.bench_function(name, |bench| {
             bench.iter(|| pattern.find_all(black_box(data)));
+        });
+    }
+    for case in support::workloads() {
+        assert_eq!(
+            case.pattern.find_all(&case.data),
+            [case.offset],
+            "{}",
+            case.name
+        );
+        group.throughput(Throughput::Bytes(case.data.len() as u64));
+        group.bench_function(case.name, |bench| {
+            bench.iter(|| case.pattern.find_all(black_box(&case.data)));
         });
     }
     group.finish();

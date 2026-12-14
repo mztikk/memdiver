@@ -569,11 +569,21 @@ required.
 just check           # fmt, clippy, tests, doc tests, docs
 just ci              # check + Windows cross-check/clippy
 just test            # unit/integration tests only (cargo-nextest)
-just bench-pattern   # Criterion slice scans on random and repeated bytes
+just bench-pattern   # Criterion slice scans with simulated consumer workloads
 just bench-parsing   # Criterion string reads and procfs maps parsing
 just wine-test       # Windows x86_64 and i686 tests under Wine
 just example         # run the inspection example
 ```
+
+`just bench-pattern` and the scanner tests share three deterministic 1 MiB
+inputs. They model sparse, moderate and frequent first-byte matches using
+aggregate statistics from 87 scans across nine executables. Each case uses
+the median pattern length, wildcard run count and approximate frequencies
+of first-byte and two-byte matches for one group of scans. The generator
+inserts a near miss and one match at the last possible offset. All bytes
+and patterns are synthetic. No external checkout or game files are needed.
+These cases measure the scanner in isolation and cannot predict the total
+time to scan a specific executable.
 
 Set `MEMDIVER_TEST_PE` to a DLL with named exports and imports to include
 both tables in `just bench-parsing`. The benchmarks use in-memory buffers
