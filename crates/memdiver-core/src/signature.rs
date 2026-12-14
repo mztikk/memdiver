@@ -607,7 +607,94 @@ pub fn scan_image(
     Ok(matches)
 }
 
+/// An owned copy of one loaded PE image and its live base at capture time.
+///
+/// Created by [`Process::signature_snapshot_of`]. The header and sections
+/// are read separately, so capture is not atomic. Resolutions use only the
+/// saved bytes, even after process exit. Capture again after changes and
+/// verify liveness before using a resolved address in the target.
+pub struct SignatureSnapshot {
+    pid: u32,
+    module: String,
+    base: Address,
+    bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for SignatureSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignatureSnapshot")
+            .field("pid", &self.pid)
+            .field("module", &self.module)
+            .field("base", &self.base)
+            .field("size", &self.bytes.len())
+            .finish()
+    }
+}
+
+impl SignatureSnapshot {
+    /// Resolves one signature using the captured bytes and load address.
+    /// Each call borrows the image and parses its headers locally.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Signature`] with the original PID, module and signature
+    /// name for invalid image data, missing or ambiguous matches, mismatched
+    /// RVA evidence or invalid operands.
+    pub fn resolve(&self, signature: &Signature) -> Result<ResolvedSignature> {
+        resolve_copy(&self.bytes, self.pid, &self.module, self.base, signature)
+    }
+}
+
+fn resolve_copy(
+    bytes: &[u8],
+    pid: u32,
+    module: &str,
+    base: Address,
+    signature: &Signature,
+) -> Result<ResolvedSignature> {
+    let failure = |source| Error::Signature {
+        pid,
+        module: module.to_owned(),
+        name: signature.name().to_owned(),
+        source,
+    };
+    let image = PeImage::parse_with_layout(bytes, ImageLayout::Loaded)
+        .map_err(|error| failure(Box::new(error)))?;
+    signature
+        .resolve_at_base(&image, base)
+        .map_err(|error| failure(Box::new(error)))
+}
+
 impl Process {
+    /// Captures the uniquely named loaded PE module for repeated resolution.
+    ///
+    /// # Errors
+    ///
+    /// Returns a module lookup error for a missing or ambiguous name, or any
+    /// error from [`Process::signature_snapshot_of`].
+    pub fn signature_snapshot(&self, module: &str) -> Result<SignatureSnapshot> {
+        self.signature_snapshot_of(&self.require_module(module)?)
+    }
+
+    /// Copies the loaded PE headers and sections through the pinned handle.
+    /// The returned snapshot owns one `SizeOfImage` buffer. Each call makes
+    /// a fresh copy. The process may change during capture.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SignatureSnapshot`] for invalid PE headers or ranges,
+    /// [`Error::Allocation`] for allocation failure, or the original read error.
+    pub fn signature_snapshot_of(&self, module: &Module) -> Result<SignatureSnapshot> {
+        profile_scope!("Process::signature_snapshot_of");
+        let bytes = self.copy_signature_image(module, None)?;
+        Ok(SignatureSnapshot {
+            pid: self.pid,
+            module: module.name().to_owned(),
+            base: module.base(),
+            bytes,
+        })
+    }
+
     /// Resolves a signature in a loaded PE module named `module`.
     ///
     /// # Errors
@@ -641,43 +728,45 @@ impl Process {
         signature: &Signature,
     ) -> Result<ResolvedSignature> {
         profile_scope!("Process::resolve_signature_in_module_of");
-        let Some(header_len) = usize::try_from(module.size())
-            .ok()
-            .filter(|size| *size > 0)
-            .map(|size| size.min(64 * 1024))
-        else {
-            return Err(signature_error(
-                self.pid,
-                module,
-                signature,
-                "module does not fit this host",
-            ));
-        };
-        let header = self.read_bytes(module.base(), header_len)?;
-        let parsed = PeImage::parse_with_layout(&header, ImageLayout::Loaded).map_err(|error| {
-            Error::Signature {
+        let bytes = self.copy_signature_image(module, Some(signature.name()))?;
+        resolve_copy(&bytes, self.pid, module.name(), module.base(), signature)
+    }
+
+    // Preserve the one-shot API's named signature errors. Capturing a
+    // reusable image has no signature name yet.
+    fn copy_signature_image(&self, module: &Module, name: Option<&str>) -> Result<Vec<u8>> {
+        let failure = |source| match name {
+            Some(name) => Error::Signature {
                 pid: self.pid,
                 module: module.name().to_owned(),
-                name: signature.name().to_owned(),
-                source: Box::new(error),
-            }
-        })?;
-        let image_len = usize::try_from(parsed.size_of_image()).map_err(|_| Error::Signature {
-            pid: self.pid,
-            module: module.name().to_owned(),
-            name: signature.name().to_owned(),
-            source: Box::new(SignatureError::InvalidResolution {
-                name: signature.name().to_owned(),
-                reason: "image size does not fit this host".to_owned(),
-            }),
-        })?;
+                name: name.to_owned(),
+                source,
+            },
+            None => Error::SignatureSnapshot {
+                pid: self.pid,
+                module: module.name().to_owned(),
+                source,
+            },
+        };
+        let invalid = |reason: &str| match name {
+            Some(name) => failure(Box::new(SignatureError::InvalidResolution {
+                name: name.to_owned(),
+                reason: reason.to_owned(),
+            })),
+            None => failure(reason.to_owned().into()),
+        };
+        let header_len = usize::try_from(module.size())
+            .ok()
+            .filter(|&size| size > 0)
+            .ok_or_else(|| invalid("module does not fit this host"))?
+            .min(64 * 1024);
+        let header = self.read_bytes(module.base(), header_len)?;
+        let parsed = PeImage::parse_with_layout(&header, ImageLayout::Loaded)
+            .map_err(|error| failure(Box::new(error)))?;
+        let image_len = usize::try_from(parsed.size_of_image())
+            .map_err(|_| invalid("image size does not fit this host"))?;
         if image_len < header_len || u64::from(parsed.size_of_image()) > module.size() {
-            return Err(signature_error(
-                self.pid,
-                module,
-                signature,
-                "declared image size does not fit the live module",
-            ));
+            return Err(invalid("declared image size does not fit the live module"));
         }
 
         let mut image = Vec::new();
@@ -694,75 +783,21 @@ impl Process {
             if length == 0 {
                 continue;
             }
-            let start = usize::try_from(section.virtual_address).map_err(|_| Error::Signature {
-                pid: self.pid,
-                module: module.name().to_owned(),
-                name: signature.name().to_owned(),
-                source: Box::new(SignatureError::InvalidResolution {
-                    name: signature.name().to_owned(),
-                    reason: "section RVA does not fit this host".to_owned(),
-                }),
-            })?;
-            let end = start.checked_add(length).ok_or_else(|| Error::Signature {
-                pid: self.pid,
-                module: module.name().to_owned(),
-                name: signature.name().to_owned(),
-                source: Box::new(SignatureError::InvalidResolution {
-                    name: signature.name().to_owned(),
-                    reason: "section range overflows".to_owned(),
-                }),
-            })?;
-            if end > image_len {
-                return Err(signature_error(
-                    self.pid,
-                    module,
-                    signature,
-                    "section extends beyond SizeOfImage",
-                ));
-            }
+            let start = usize::try_from(section.virtual_address)
+                .map_err(|_| invalid("section RVA does not fit this host"))?;
+            let end = start
+                .checked_add(length)
+                .ok_or_else(|| invalid("section range overflows"))?;
+            let destination = image
+                .get_mut(start..end)
+                .ok_or_else(|| invalid("section extends beyond SizeOfImage"))?;
             let address = module
                 .base()
                 .checked_add(u64::from(section.virtual_address))
-                .ok_or_else(|| Error::Signature {
-                    pid: self.pid,
-                    module: module.name().to_owned(),
-                    name: signature.name().to_owned(),
-                    source: Box::new(SignatureError::InvalidResolution {
-                        name: signature.name().to_owned(),
-                        reason: "section address overflow".to_owned(),
-                    }),
-                })?;
-            self.read(address, &mut image[start..end])?;
+                .ok_or_else(|| invalid("section address overflow"))?;
+            self.read(address, destination)?;
         }
-
-        let image = PeImage::parse_with_layout(&image, ImageLayout::Loaded).map_err(|error| {
-            Error::Signature {
-                pid: self.pid,
-                module: module.name().to_owned(),
-                name: signature.name().to_owned(),
-                source: Box::new(error),
-            }
-        })?;
-        signature
-            .resolve_at_base(&image, module.base())
-            .map_err(|error| Error::Signature {
-                pid: self.pid,
-                module: module.name().to_owned(),
-                name: signature.name().to_owned(),
-                source: Box::new(error),
-            })
-    }
-}
-
-fn signature_error(pid: u32, module: &Module, signature: &Signature, reason: &str) -> Error {
-    Error::Signature {
-        pid,
-        module: module.name().to_owned(),
-        name: signature.name().to_owned(),
-        source: Box::new(SignatureError::InvalidResolution {
-            name: signature.name().to_owned(),
-            reason: reason.to_owned(),
-        }),
+        Ok(image)
     }
 }
 
@@ -853,6 +888,73 @@ mod tests {
 
     fn parse(data: &[u8], layout: ImageLayout) -> PeImage<'_> {
         PeImage::parse_with_layout(data, layout).expect("fixture image")
+    }
+
+    #[test]
+    fn snapshot_preserves_base_evidence_and_error_context() {
+        for is_64 in [false, true] {
+            let snapshot = SignatureSnapshot {
+                pid: 7,
+                module: "test.exe".into(),
+                base: Address::new(0x500000),
+                bytes: loaded(&fixture(is_64)),
+            };
+            let first = Signature::parse("first", "55 8B EC 83 EC 10")
+                .unwrap()
+                .with_expected_rva(0x1000);
+            let second = Signature::parse("second", "E8 10 00 00 00")
+                .unwrap()
+                .with_resolve(Resolve::Rel32 {
+                    operand_offset: 1,
+                    next_instruction_offset: 5,
+                });
+            assert_eq!(
+                snapshot.resolve(&first).unwrap().address,
+                Address::new(0x501000)
+            );
+            let bad = first.clone().with_expected_rva(0x1001);
+            assert!(matches!(
+                snapshot.resolve(&bad),
+                Err(Error::Signature { pid: 7, module, name, source })
+                    if module == "test.exe" && name == "first"
+                    && matches!(source.downcast_ref::<SignatureError>(),
+                        Some(SignatureError::UnexpectedRva { found: 0x1000, expected: 0x1001, .. }))
+            ));
+            assert_eq!(
+                snapshot.resolve(&second).unwrap().address,
+                Address::new(0x501025)
+            );
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    #[test]
+    fn captures_are_independent_and_reject_invalid_sections() {
+        let process = Process::open_readonly(std::process::id()).unwrap();
+        let mut image = loaded(&fixture(true));
+        let module = crate::testing::module_for_bytes(&image);
+        let sig = Signature::parse("sample", "55 8B EC 83 EC 10").unwrap();
+        let snapshot = process.signature_snapshot_of(&module).unwrap();
+        let expected = process
+            .resolve_signature_in_module_of(&module, &sig)
+            .unwrap();
+        image[0x1000] = 0;
+        assert_eq!(snapshot.resolve(&sig).unwrap(), expected);
+        let fresh = process.signature_snapshot_of(&module).unwrap();
+        assert!(
+            matches!(fresh.resolve(&sig), Err(Error::Signature { source, .. })
+            if matches!(source.downcast_ref::<SignatureError>(), Some(SignatureError::Missing { .. })))
+        );
+        put32(&mut image, 0x98 + 0xf0 + 12, 0x3000);
+        assert!(matches!(
+            process.signature_snapshot_of(&module),
+            Err(Error::SignatureSnapshot { .. })
+        ));
+        assert!(
+            matches!(process.resolve_signature_in_module_of(&module, &sig),
+            Err(Error::Signature { name, source, .. }) if name == "sample" &&
+                matches!(source.downcast_ref::<SignatureError>(), Some(SignatureError::InvalidResolution { .. })))
+        );
     }
 
     #[test]

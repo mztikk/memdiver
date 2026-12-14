@@ -296,42 +296,71 @@ impl Pattern {
         } else {
             0
         };
-        let mask_a = u8x64::splat(self.masks[a]);
-        let mask_b = u8x64::splat(self.masks[b]);
-        let value_a = u8x64::splat(self.bytes[a]) & mask_a;
-        let value_b = u8x64::splat(self.bytes[b]) & mask_b;
         let (left, remainder) = primary[first..].as_chunks::<SIMD_LANES>();
         let (right, _) = secondary[first..].as_chunks::<SIMD_LANES>();
-        for (block, (&x, &y)) in left.iter().zip(right).enumerate() {
-            let hits_a = (u8x64::from_array(x) & mask_a).simd_eq(value_a);
-            let hits_b = (u8x64::from_array(y) & mask_b).simd_eq(value_b);
-            let hits = hits_a & hits_b;
-            if !hits.any() {
-                continue;
-            }
-            let base = first + block * SIMD_LANES;
-            let mut bits = hits.to_bitmask();
-            while bits != 0 {
-                if !visit(base + bits.trailing_zeros() as usize) {
-                    return None;
-                }
-                bits &= bits - 1;
-            }
+        let value_a = u8x64::splat(self.bytes[a]);
+        let value_b = u8x64::splat(self.bytes[b]);
+        // Specialize once per slice. The rest of the pattern can still
+        // contain wildcards or nibble masks and needs full verification.
+        if self.masks[a] == 0xff && self.masks[b] == 0xff {
+            filter_blocks(left, right, first, visit, |x, y| {
+                x.simd_eq(value_a) & y.simd_eq(value_b)
+            })?;
+        } else {
+            // Parsing already clears wildcard bits in both probe values.
+            let mask_a = u8x64::splat(self.masks[a]);
+            let mask_b = u8x64::splat(self.masks[b]);
+            filter_blocks(left, right, first, visit, |x, y| {
+                (x & mask_a).simd_eq(value_a) & (y & mask_b).simd_eq(value_b)
+            })?;
         }
         Some(primary.len() - remainder.len())
     }
 }
 
-/// Prefer an exact byte for memchr, then a different byte to reject runs of
-/// the first value. Compute once, even when scanning many separate chunks.
+fn filter_blocks(
+    left: &[[u8; SIMD_LANES]],
+    right: &[[u8; SIMD_LANES]],
+    first: usize,
+    visit: &mut impl FnMut(usize) -> bool,
+    compare: impl Fn(u8x64, u8x64) -> u8x64,
+) -> Option<()> {
+    for (block, (&x, &y)) in left.iter().zip(right).enumerate() {
+        let hits = compare(u8x64::from_array(x), u8x64::from_array(y));
+        if !hits.any() {
+            continue;
+        }
+        let base = first + block * SIMD_LANES;
+        let mut bits = hits.to_bitmask();
+        while bits != 0 {
+            if !visit(base + bits.trailing_zeros() as usize) {
+                return None;
+            }
+            bits &= bits - 1;
+        }
+    }
+    Some(())
+}
+
+/// Prefer two distinct exact bytes, even with a trailing nibble. A conflicting
+/// nibble still rejects runs of the first byte better than a repeated byte.
+/// Compute once, even when scanning many separate chunks.
 fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<(usize, usize)> {
     let a = masks
         .iter()
         .position(|&m| m == 0xff)
         .or_else(|| masks.iter().position(|&m| m != 0))?;
+    if masks[a] == 0xff
+        && let Some(b) = (a + 1..bytes.len())
+            .rev()
+            .find(|&i| masks[i] == 0xff && bytes[i] != bytes[a])
+    {
+        return Some((a, b));
+    }
     let b = (0..bytes.len())
         .rev()
         .find(|&i| (bytes[i] ^ bytes[a]) & masks[i] & masks[a] != 0)
+        .or_else(|| (a + 1..bytes.len()).rev().find(|&i| masks[i] == 0xff))
         .or_else(|| (0..bytes.len()).rev().find(|&i| i != a && masks[i] != 0))
         .unwrap_or(a);
     Some((a, b))
@@ -632,6 +661,34 @@ mod tests {
         ));
         let error = pattern.find_unique(&[1, 2]).expect_err("missing");
         assert!(error.to_string().contains("AA"), "{error}");
+    }
+
+    #[test]
+    fn distinct_exact_probes_reject_false_hits_before_a_trailing_nibble() {
+        let pattern = Pattern::parse("?A 48 8B ?? 1?").unwrap();
+        assert_eq!(pattern.probes, Some((1, 2)));
+        let mut data = [0x0a, 0x48, 0, 0, 0x1f].repeat(40);
+        data[2] = 0x8b;
+        data[4] = 0x2f; // Both probes pass but full verification must fail.
+        data[67] = 0x8b;
+        data[197] = 0x8b;
+        assert_eq!(pattern.find_all(&data), [65, 195]);
+        if SIMD_ENABLED {
+            let mut candidates = Vec::new();
+            pattern.visit_candidates(&data, |start| {
+                candidates.push(start);
+                start < 65
+            });
+            assert_eq!(candidates, [0, 65]);
+        }
+    }
+
+    #[test]
+    fn repeated_probes_prefer_conflicts_then_full_bytes() {
+        assert_eq!(Pattern::parse("00 00 F?").unwrap().probes, Some((0, 2)));
+        assert_eq!(Pattern::parse("00 00 0?").unwrap().probes, Some((0, 1)));
+        assert_eq!(Pattern::parse("AA ?? AA").unwrap().probes, Some((0, 2)));
+        assert_eq!(Pattern::parse("?? BB ??").unwrap().probes, Some((1, 1)));
     }
 
     #[test]

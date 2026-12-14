@@ -11,6 +11,27 @@ use memdiver_sys::{RawRegion, RegionKind};
 use crate::memory::Memory;
 use crate::{Address, Error, Protection, Region, Result};
 
+/// Describes a synthetic loaded module in the current process.
+///
+/// Keep the backing slice alive and at the same address for every live read.
+/// The returned metadata does not borrow the bytes or register an OS mapping.
+#[must_use]
+pub fn module_for_bytes(bytes: &[u8]) -> crate::Module {
+    let base = bytes.as_ptr() as u64;
+    let size = bytes.len() as u64;
+    crate::Module::from_raw(memdiver_sys::RawModule {
+        name: "synthetic.exe".into(),
+        path: "synthetic.exe".into(),
+        base,
+        size,
+        mappings: if bytes.is_empty() {
+            Vec::new()
+        } else {
+            vec![(base, base + size)]
+        },
+    })
+}
+
 /// A deterministic read fault consumed by the next exact matching read.
 ///
 /// Matching faults are checked before mapping and protection, so tests can

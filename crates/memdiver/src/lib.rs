@@ -39,6 +39,7 @@
 //! | Query region protection | yes | yes |
 //! | Change region protection | no | yes |
 //! | Pattern scanning (borrowed slices, modules, or all readable memory) | yes | yes |
+//! | Reusable signature snapshots | loaded PE modules | loaded PE modules |
 //! | PE signature scanning and checked address resolution | yes | yes |
 //! | Typed value scanning | yes | yes |
 //! | Batch reads and writes | yes | yes |
@@ -99,7 +100,7 @@ pub use memdiver_core::{
     MemoryExt, Module, ModuleMap, OsError, OsErrorKind, Pattern, PointerWidth, Process,
     ProcessAccess, ProcessInfo, ProcessView, Protection, Region, RegionKind, RegionMap, Resolve,
     ResolvedSignature, Result, ScanOptions, SectionFilter, Signature, SignatureError,
-    SignatureMatch, WineImage, allocate_local, allocate_local_near, base_name,
+    SignatureMatch, SignatureSnapshot, WineImage, allocate_local, allocate_local_near, base_name,
     classify_wine_process, discover_wine_processes, enable_debug_privilege, looks_like_wine,
     mapped_image, matches_image, protect_local, scan_image,
 };

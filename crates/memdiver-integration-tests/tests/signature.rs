@@ -3,8 +3,9 @@
 
 mod common;
 
+use common::Fixture;
 #[cfg(windows)]
-use common::{Fixture, MODULE_SIGNATURE, module_signature_text};
+use common::{MODULE_SIGNATURE, module_signature_text};
 use memdiver::{Pattern, Resolve, SectionFilter, Signature, SignatureError};
 #[cfg(windows)]
 use memdiver::{SignatureMatch, scan_image};
@@ -35,7 +36,7 @@ fn public_signature_builders_and_scans_work_without_a_process() {
 #[cfg(windows)]
 #[test]
 fn live_module_resolution_matches_offline_file_evidence() {
-    let fixture = Fixture::spawn();
+    let mut fixture = Fixture::spawn();
     let module = fixture
         .process
         .module(&fixture.name())
@@ -79,4 +80,39 @@ fn live_module_resolution_matches_offline_file_evidence() {
         .resolve_signature_in_module(&fixture.name(), &signature)
         .expect("named live resolution");
     assert_eq!(named, resolved);
+
+    let snapshot: memdiver::SignatureSnapshot = fixture
+        .process
+        .signature_snapshot_of(&module)
+        .expect("capture");
+    let by_name = fixture
+        .process
+        .signature_snapshot(&fixture.name())
+        .expect("named capture");
+    fixture.kill();
+    assert_eq!(snapshot.resolve(&signature).unwrap(), resolved);
+    assert_eq!(by_name.resolve(&signature).unwrap(), resolved);
+    let wrong = signature.clone().with_expected_rva(expected ^ 1);
+    assert!(
+        matches!(snapshot.resolve(&wrong), Err(memdiver::Error::Signature { source, .. })
+        if matches!(source.downcast_ref::<SignatureError>(), Some(SignatureError::UnexpectedRva { .. })))
+    );
+    assert!(fixture.process.signature_snapshot_of(&module).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn elf_snapshot_preserves_pe_parser_failure() {
+    let fixture = Fixture::spawn();
+    let module = fixture.process.module(&fixture.name()).unwrap().unwrap();
+    let error = fixture
+        .process
+        .signature_snapshot(&fixture.name())
+        .unwrap_err();
+    assert!(
+        matches!(error, memdiver::Error::SignatureSnapshot { pid, module: name, source }
+        if pid == fixture.process.pid() && name == module.name()
+        && matches!(source.downcast_ref::<memdiver::image::PeError>(),
+            Some(memdiver::image::PeError::BadDosSignature)))
+    );
 }

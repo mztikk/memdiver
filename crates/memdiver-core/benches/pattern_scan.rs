@@ -20,9 +20,14 @@ fn main() {
         .map(|word| word as u8)
         .collect();
     let zeros = vec![0; random.len()];
+    // Every fourth start passes the old exact + nibble filter, but the
+    // middle exact byte rejects it. A dense result case exercises the visitor.
+    let near_misses = [0x48, 0, 0, 0x1f].repeat(random.len() / 4);
     for (name, text, data) in [
         ("exact", "48 8B 05 11 22 33 44", &random[..]),
         ("mixed", "48 8B ?? ?? ?7 1?", &random[..]),
+        ("trailing_nibble", "48 8B ?? 1?", &near_misses[..]),
+        ("dense_results", "00 ?? 00", &zeros[..]),
         ("nibbles", "4? ?B ?? 5? ?? 1?", &random[..]),
         ("absent_anchor", "48 8B 05 ?? ?? ?? ??", &zeros[..]),
         ("dense_anchor", "00 ?? 07 ??", &zeros[..]),

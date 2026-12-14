@@ -339,6 +339,18 @@ pub enum Error {
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 
+    /// A loaded PE could not be captured for signature resolution.
+    #[error("failed to capture module {module:?} in process {pid}: {source}")]
+    SignatureSnapshot {
+        /// PID of the target process.
+        pid: u32,
+        /// Module being copied.
+        module: String,
+        /// Image parser or range validation failure.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
     /// A module-level signature could not be parsed or resolved.
     #[error("failed to resolve signature {name:?} in module {module:?} in process {pid}: {source}")]
     Signature {

@@ -42,6 +42,7 @@ in CI).
 | Wine/Proton process discovery (`discover_wine_processes`) | yes | no (use name matching) |
 | Public slice pattern matching, all/overlapping and unique searches | yes | yes |
 | PE signature scanning, expected-RVA evidence and checked address resolution | yes | yes |
+| Reusable signature snapshots | loaded PE modules | loaded PE modules |
 | Wildcard pattern scan in one module or all modules | yes | yes |
 | Wildcard pattern scan in all readable memory | yes | yes |
 | Typed value scanning | yes | yes |
@@ -77,7 +78,10 @@ does not provide yet.
   readable memory, with chunked reads, alignment filtering, and result limits.
   Slice and process scans use the same SIMD filter on builds with SSE2 or
   AArch64 NEON. It checks up to two masked bytes at 64 possible starts per
-  block, then verifies each candidate against the full pattern. An exact
+  block, then verifies each candidate against the full pattern. Two distinct
+  exact bytes take priority over a trailing nibble mask. Exact pairs skip
+  masking in the SIMD loop, even if other bytes have wildcards. When the
+  only exact bytes repeat, a conflicting nibble can reject uniform runs. An exact
   byte lets `memchr` skip an empty prefix. Short inputs, tails and other
   targets use `memchr` for exact anchors or a scalar search for nibble masks.
 * **Navigation primitives.** Pointer-width detection, pointer-chain resolution,
@@ -183,7 +187,7 @@ profiling = { version = "1.0.18", features = ["profile-with-puffin"] }
 | Crate | Scopes |
 |---|---|
 | `memdiver-sys` | One per operating-system operation: `ProcessHandle::{open_with, read, write, regions, regions_without_paths, modules, read_module_file}`, `processes`, `local_regions`. Zero-length transfers record nothing. Operations that leave a resource in a transient state (protection changes, raw allocations, frees run from `Drop`, the write inside a scoped code write) are deliberately not instrumented. `Process::write_code` is scoped in `memdiver-core` before its protection lock is taken; `Process::protect` has no scope. |
-| `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
+| `memdiver-core` | Composite operations: `Process::{open_with, open_by_name_with, find_pattern*, find_patterns*, read_many, write_many, write_code, resolve_pointer_chain, module_exports_of, resolve_signature_in_module_of, signature_snapshot_of, allocate, allocate_near}`, `scan_chunk` (one per scanned chunk), `scan_image`, `read_c_string`, `read_utf16_string`, `allocate_local`, `allocate_local_near`, `wine::discover`. Value scans appear as `find_patterns*`. The `sys` scopes nest underneath. |
 | `memdiver-image` | `PeImage::{parse_with_layout, exports, imports, base_relocations, read_rva_relocated}`. |
 | `memdiver-local` | `ProcessSelf::read`/`write`, `platform::query_region`, `platform::enumerate_regions`, `platform::write_code_current`, `DirectMemory::copy_checked`. |
 
@@ -283,6 +287,29 @@ fn main() -> Result<(), memdiver::Error> {
 }
 ```
 
+### Resolving several signatures in one PE module
+
+Use a snapshot when each signature should see the same saved bytes.
+
+```rust
+use memdiver::{Module, Process, ResolvedSignature, Result, Signature};
+
+fn resolve_pair(process: &Process, module: &Module, a: &Signature, b: &Signature)
+    -> Result<[ResolvedSignature; 2]>
+{
+    let snapshot = process.signature_snapshot_of(module)?;
+    Ok([snapshot.resolve(a)?, snapshot.resolve(b)?])
+}
+```
+
+Capture reads the headers and sections separately through the pinned process
+and retains one `SizeOfImage` buffer. The process can change between reads.
+Each resolution parses the saved headers and scans eligible sections locally
+with the captured load address. Expected RVAs and uniqueness checks still apply.
+The snapshot remains usable after exit, so an address can be stale. Capture
+again after changes or use `resolve_signature_in_module_of` for fresh reads.
+An ELF module on Linux fails PE parsing.
+
 ## API overview
 
 | Item | Purpose |
@@ -322,6 +349,7 @@ fn main() -> Result<(), memdiver::Error> {
 | `Pattern`, `FindError`, `ScanOptions` | Spaced/compact wildcard patterns, exact constructors, borrowed-slice `matches_at`/`find_first`/`find_all`/`find_unique`, and process-scan filtering. |
 | `memdiver::image::{PeImage, ImageLayout, BaseRelocation, RelocationKind}` | Bounds-checked PE32/PE32+ headers, sections, directories, RVA reads, imports, exports and base relocations over file or loaded bytes; `read_rva_relocated` gives an RVA range as the loader maps it at another base. |
 | `Signature`, `Resolve`, `SectionFilter`, `SignatureMatch`, `ResolvedSignature`, `SignatureError`, `scan_image` | Unique PE section-local signature resolution with mandatory expected-RVA evidence and checked Match/MatchMinus/Rel32/AbsolutePointer/AddressOperand32/RipRelative32 rules. |
+| `Process::signature_snapshot[_of]`, `SignatureSnapshot::resolve` | Capture by name or by `Module`, then resolve multiple signatures without further process reads. |
 | `Process::resolve_signature_in_module[_of]` | Resolve a signature against a copied loaded PE module using its live base. |
 | `Export` | A named module export and its live address. |
 | `PointerWidth`, `ProcessAccess`, `ProcessInfo` | Public supporting types. |
@@ -570,6 +598,7 @@ just check           # fmt, clippy, tests, doc tests, docs
 just ci              # check + Windows cross-check/clippy
 just test            # unit/integration tests only (cargo-nextest)
 just bench-pattern   # Criterion slice scans with simulated consumer workloads
+just bench-signatures # Criterion fresh and reused PE captures
 just bench-parsing   # Criterion string reads and procfs maps parsing
 just wine-test       # Windows x86_64 and i686 tests under Wine
 just example         # run the inspection example
@@ -584,6 +613,10 @@ inserts a near miss and one match at the last possible offset. All bytes
 and patterns are synthetic. No external checkout or game files are needed.
 These cases measure the scanner in isolation and cannot predict the total
 time to scan a specific executable.
+
+`just bench-signatures` compares eight fresh captures with one shared capture
+for eight distinct signatures. Both timings include reads through a read-only
+handle to the benchmark process. The synthetic PE32+ image has a 1 MiB section.
 
 Set `MEMDIVER_TEST_PE` to a DLL with named exports and imports to include
 both tables in `just bench-parsing`. The benchmarks use in-memory buffers

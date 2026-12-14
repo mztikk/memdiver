@@ -84,6 +84,10 @@ package:
 bench-pattern:
     cargo bench -p memdiver-core --bench pattern_scan
 
+# Compare PE signature resolution with fresh and reused copies.
+bench-signatures:
+    cargo bench -p memdiver-core --features testing --bench signatures
+
 # Benchmark memdiver-local with the profiling scopes compiled out.
 bench-local:
     cargo bench -p memdiver-local --bench local_reads -- --save-baseline off

@@ -49,5 +49,10 @@ name = "parsing"
 harness = false
 required-features = ["testing"]
 
+[[bench]]
+name = "signatures"
+harness = false
+required-features = ["testing"]
+
 [lints]
 workspace = true

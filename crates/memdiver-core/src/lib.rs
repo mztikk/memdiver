@@ -21,6 +21,7 @@
 //! | Memory regions | parsed from `/proc/<pid>/maps` | `VirtualQueryEx` |
 //! | Modules | executable file mappings from `/proc/<pid>/maps` | `EnumProcessModulesEx` |
 //! | Borrowed-slice pattern matching | first/all/unique offsets | first/all/unique offsets |
+//! | Reusable signature snapshots | loaded PE modules | loaded PE modules |
 //! | PE signature scanning/resolution | section evidence + checked rules | section evidence + checked rules |
 //! | Process pattern scanning | chunked readable-memory reads | chunked readable-memory reads |
 //! | Typed value scanning / batch I/O | yes | yes |
@@ -110,7 +111,7 @@ pub use process_info::ProcessInfo;
 pub use region::{Region, RegionMap};
 pub use signature::{
     Resolve, ResolvedSignature, SectionFilter, Signature, SignatureError, SignatureMatch,
-    scan_image,
+    SignatureSnapshot, scan_image,
 };
 
 pub use wine::{
