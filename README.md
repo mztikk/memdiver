@@ -77,8 +77,10 @@ does not provide yet.
   scanned in one module, across every module (`find_pattern`), or across all
   readable memory, with chunked reads, alignment filtering, and result limits.
   Slice and process scans use the same SIMD filter on builds with SSE2 or
-  AArch64 NEON. It checks up to two masked bytes at 64 possible starts per
-  block, then verifies each candidate against the full pattern. Two distinct
+  AArch64 NEON. It checks up to two positions at 64 possible starts per
+  block. For patterns with no exact bytes and at least three constrained
+  nibbles, it checks a third position only in blocks with surviving candidates.
+  It verifies each remaining candidate against the full pattern. Two distinct
   exact bytes take priority over a trailing nibble mask. Exact pairs skip
   masking in the SIMD loop, even if other bytes have wildcards. When the
   only exact bytes repeat, a conflicting nibble can reject uniform runs. An exact

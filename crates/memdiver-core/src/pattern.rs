@@ -31,8 +31,15 @@ const MAX_PATTERN_LEN: usize = 1024 * 1024;
 pub struct Pattern {
     bytes: Vec<u8>,
     masks: Vec<u8>,
-    probes: Option<(usize, usize)>,
+    probes: Option<Probes>,
     source: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Probes {
+    pair: (usize, usize),
+    // MAX_PATTERN_LEN fits in u32. Keep Pattern and FindError compact.
+    third: Option<u32>,
 }
 
 impl Pattern {
@@ -254,17 +261,14 @@ impl Pattern {
             return;
         }
         let count = haystack.len() - self.len() + 1;
-        let Some((a, b)) = self.probes else {
+        let Some(probes) = self.probes else {
             (0..count).all(visit);
             return;
         };
 
-        // Each lane represents a start. Both shifted slices contain exactly
-        // one byte per legal start, including the last possible match.
-        let primary = &haystack[a..a + count];
+        let (a, b) = probes.pair;
         let tail = if SIMD_ENABLED && count >= SIMD_LANES && (a != b || self.masks[a] != 0xff) {
-            let secondary = &haystack[b..b + count];
-            let Some(tail) = self.visit_blocks(primary, secondary, a, b, &mut visit) else {
+            let Some(tail) = self.visit_blocks(haystack, count, probes, &mut visit) else {
                 return;
             };
             tail
@@ -274,7 +278,7 @@ impl Pattern {
 
         // Also handles short inputs, lone exact bytes and non-SIMD targets.
         if self.masks[a] == 0xff {
-            memchr_iter(self.bytes[a], &primary[tail..]).all(|i| visit(tail + i));
+            memchr_iter(self.bytes[a], &haystack[a + tail..a + count]).all(|i| visit(tail + i));
         } else {
             (tail..count).all(visit);
         }
@@ -283,12 +287,15 @@ impl Pattern {
     /// Returns the first unprocessed start, or None when the scan is done.
     fn visit_blocks(
         &self,
-        primary: &[u8],
-        secondary: &[u8],
-        a: usize,
-        b: usize,
+        haystack: &[u8],
+        count: usize,
+        probes: Probes,
         visit: &mut impl FnMut(usize) -> bool,
     ) -> Option<usize> {
+        // Each shifted slice has one byte per legal start, including the last.
+        let (a, b) = probes.pair;
+        let primary = &haystack[a..a + count];
+        let secondary = &haystack[b..b + count];
         // An absent exact byte is common in zero-filled pages. Skip the
         // empty prefix once, then filter candidates in parallel.
         let first = if self.masks[a] == 0xff {
@@ -298,21 +305,38 @@ impl Pattern {
         };
         let (left, remainder) = primary[first..].as_chunks::<SIMD_LANES>();
         let (right, _) = secondary[first..].as_chunks::<SIMD_LANES>();
-        let value_a = u8x64::splat(self.bytes[a]);
-        let value_b = u8x64::splat(self.bytes[b]);
-        // Specialize once per slice. The rest of the pattern can still
-        // contain wildcards or nibble masks and needs full verification.
+        // Specialize once per slice. Surviving starts still require full verification.
         if self.masks[a] == 0xff && self.masks[b] == 0xff {
-            filter_blocks(left, right, first, visit, |x, y| {
+            let value_a = u8x64::splat(self.bytes[a]);
+            let value_b = u8x64::splat(self.bytes[b]);
+            filter_blocks(left, right, first, visit, |_, x, y| {
                 x.simd_eq(value_a) & y.simd_eq(value_b)
             })?;
         } else {
-            // Parsing already clears wildcard bits in both probe values.
-            let mask_a = u8x64::splat(self.masks[a]);
-            let mask_b = u8x64::splat(self.masks[b]);
-            filter_blocks(left, right, first, visit, |x, y| {
-                (x & mask_a).simd_eq(value_a) & (y & mask_b).simd_eq(value_b)
-            })?;
+            // Parsing already clears wildcard bits in the probe values.
+            let probe = |i: usize| {
+                let mask = u8x64::splat(self.masks[i]);
+                let value = u8x64::splat(self.bytes[i]);
+                move |x: u8x64| (x & mask).simd_eq(value)
+            };
+            let (check_a, check_b) = (probe(a), probe(b));
+            if let Some(c) = probes.third {
+                let c = c as usize;
+                // All three shifted slices cover count - first starts, so
+                // extra has exactly as many complete blocks as left and right.
+                let (extra, _) = haystack[c + first..c + count].as_chunks::<SIMD_LANES>();
+                let check_c = probe(c);
+                filter_blocks(left, right, first, visit, |block, x, y| {
+                    let pair = check_a(x) & check_b(y);
+                    if pair.any() {
+                        pair & check_c(u8x64::from_array(extra[block]))
+                    } else {
+                        pair
+                    }
+                })?;
+            } else {
+                filter_blocks(left, right, first, visit, |_, x, y| check_a(x) & check_b(y))?;
+            }
         }
         Some(primary.len() - remainder.len())
     }
@@ -323,10 +347,10 @@ fn filter_blocks(
     right: &[[u8; SIMD_LANES]],
     first: usize,
     visit: &mut impl FnMut(usize) -> bool,
-    compare: impl Fn(u8x64, u8x64) -> u8x64,
+    compare: impl Fn(usize, u8x64, u8x64) -> u8x64,
 ) -> Option<()> {
     for (block, (&x, &y)) in left.iter().zip(right).enumerate() {
-        let hits = compare(u8x64::from_array(x), u8x64::from_array(y));
+        let hits = compare(block, u8x64::from_array(x), u8x64::from_array(y));
         if !hits.any() {
             continue;
         }
@@ -345,7 +369,7 @@ fn filter_blocks(
 /// Prefer two distinct exact bytes, even with a trailing nibble. A conflicting
 /// nibble still rejects runs of the first byte better than a repeated byte.
 /// Compute once, even when scanning many separate chunks.
-fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<(usize, usize)> {
+fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<Probes> {
     let a = masks
         .iter()
         .position(|&m| m == 0xff)
@@ -355,7 +379,10 @@ fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<(usize, usize)> {
             .rev()
             .find(|&i| masks[i] == 0xff && bytes[i] != bytes[a])
     {
-        return Some((a, b));
+        return Some(Probes {
+            pair: (a, b),
+            third: None,
+        });
     }
     let b = (0..bytes.len())
         .rev()
@@ -363,7 +390,19 @@ fn select_probes(bytes: &[u8], masks: &[u8]) -> Option<(usize, usize)> {
         .or_else(|| (a + 1..bytes.len()).rev().find(|&i| masks[i] == 0xff))
         .or_else(|| (0..bytes.len()).rev().find(|&i| i != a && masks[i] != 0))
         .unwrap_or(a);
-    Some((a, b))
+    // Two nibbles constrain only eight bits. Use another constrained
+    // position on surviving blocks if the pattern has no exact byte.
+    let third = if masks[a] == 0xff {
+        None
+    } else {
+        (a + 1..bytes.len())
+            .find(|&i| i != b && masks[i] != 0)
+            .map(|i| i as u32)
+    };
+    Some(Probes {
+        pair: (a, b),
+        third,
+    })
 }
 
 impl PartialEq for Pattern {
@@ -525,7 +564,7 @@ mod tests {
     fn parses_exact_and_wildcard_bytes() {
         let pattern = Pattern::parse("48 8B 05 ?? 4? ?F A?").expect("valid pattern");
         assert_eq!(pattern.len(), 7);
-        assert_eq!(pattern.probes.expect("exact probe").0, 0);
+        assert_eq!(pattern.probes.expect("exact probe").pair.0, 0);
         assert!(pattern.matches_at(&[0x48, 0x8B, 0x05, 0xAA, 0x4F, 0x3F, 0xA1], 0));
         assert!(pattern.matches_at(&[0x48, 0x8B, 0x05, 0x00, 0x4A, 0xFF, 0xAF], 0));
         assert!(!pattern.matches_at(&[0x48, 0x8B, 0x05, 0xAA, 0x5F, 0x3F, 0xA1], 0));
@@ -666,7 +705,7 @@ mod tests {
     #[test]
     fn distinct_exact_probes_reject_false_hits_before_a_trailing_nibble() {
         let pattern = Pattern::parse("?A 48 8B ?? 1?").unwrap();
-        assert_eq!(pattern.probes, Some((1, 2)));
+        assert_eq!(pattern.probes.map(|p| p.pair), Some((1, 2)));
         let mut data = [0x0a, 0x48, 0, 0, 0x1f].repeat(40);
         data[2] = 0x8b;
         data[4] = 0x2f; // Both probes pass but full verification must fail.
@@ -685,10 +724,44 @@ mod tests {
 
     #[test]
     fn repeated_probes_prefer_conflicts_then_full_bytes() {
-        assert_eq!(Pattern::parse("00 00 F?").unwrap().probes, Some((0, 2)));
-        assert_eq!(Pattern::parse("00 00 0?").unwrap().probes, Some((0, 1)));
-        assert_eq!(Pattern::parse("AA ?? AA").unwrap().probes, Some((0, 2)));
-        assert_eq!(Pattern::parse("?? BB ??").unwrap().probes, Some((1, 1)));
+        for (text, pair) in [
+            ("00 00 F?", (0, 2)),
+            ("00 00 0?", (0, 1)),
+            ("AA ?? AA", (0, 2)),
+            ("?? BB ??", (1, 1)),
+            ("?A ?? 2?", (0, 2)),
+            ("?? 2? ??", (1, 1)),
+        ] {
+            let probes = Pattern::parse(text).unwrap().probes.unwrap();
+            assert_eq!(probes.pair, pair, "{text}");
+            assert_eq!(probes.third, None, "{text}");
+        }
+    }
+
+    #[test]
+    fn third_nibble_filters_candidates_but_still_verifies_other_bytes() {
+        let pattern = Pattern::parse("?? 4? ?B ?? 5? ?? 1?").unwrap();
+        let probes = pattern.probes.unwrap();
+        assert_eq!(probes.pair, (1, 6));
+        assert_eq!(probes.third, Some(2));
+
+        let mut data = [0; 151];
+        for start in [0, 20, 63, 100, 120, 144] {
+            data[start..start + 7].copy_from_slice(&[0, 0x4f, 0xab, 0, 0x52, 0, 0x17]);
+        }
+        data[2] = 0; // Rejected by the third probe.
+        data[24] = 0; // Rejected only by full verification.
+        data[102] = 0; // Third probe in the second SIMD block.
+        assert_eq!(pattern.find_all(&data), [63, 120, 144]);
+        assert_eq!(pattern.find_first(&data), Some(63));
+        if SIMD_ENABLED {
+            let mut candidates = Vec::new();
+            pattern.visit_candidates(&data, |start| {
+                candidates.push(start);
+                start < 120
+            });
+            assert_eq!(candidates, [20, 63, 120]);
+        }
     }
 
     #[test]
@@ -734,9 +807,13 @@ mod tests {
         for pattern in [
             Pattern::exact(&[0xaa, 0xaa]),
             Pattern::parse("A? ?A").expect("nibbles"),
+            Pattern::parse("A? ?A A?").expect("three nibbles"),
             Pattern::parse("?? ?A").expect("one nibble"),
         ] {
-            assert_eq!(pattern.find_all(&data), (0..139).collect::<Vec<_>>());
+            assert_eq!(
+                pattern.find_all(&data),
+                (0..=data.len() - pattern.len()).collect::<Vec<_>>()
+            );
             let mut visited = Vec::new();
             pattern.visit_matches(&data, |start| {
                 visited.push(start);
@@ -750,6 +827,7 @@ mod tests {
     fn matches_at_the_final_start_for_every_remainder() {
         for pattern in [
             Pattern::parse("?? A? ?? ?B").expect("nibbles"),
+            Pattern::parse("?? A? 0? ?B").expect("three nibbles"),
             Pattern::parse("?? 12 ?? 34").expect("exact probes"),
         ] {
             for count in 1..=2 * SIMD_LANES + 1 {

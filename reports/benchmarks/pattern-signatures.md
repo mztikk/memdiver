@@ -7,7 +7,7 @@ test module helper. Both builds used the same deterministic bytes. Criterion
 point estimates below use 50 samples, 0.4 s warm-up, 1 s measurement time
 and 5,000 resamples. Lower times are better. Small differences can be noise.
 
-## Slice searches
+## Slice searches at `997a744`
 
 `just bench-pattern` runs full overlapping `find_all` searches with pre-parsed
 patterns. Inputs are 1 MiB except for the 32-byte short case.
@@ -35,6 +35,37 @@ A separate large-buffer check repeated the sparse input 145 times, flipping
 the second byte of the final match in the first 144 copies. Each search found
 only the last possible start. The median of 21 scans fell from 9.38 ms to
 8.66 ms (−7.7%). Cache-resident throughput overstates the gain on larger inputs.
+
+## Nibble-only follow-up
+
+For patterns without exact bytes, the scanner now checks a third constrained
+nibble when available, only in blocks that pass the first two checks. This
+reduces the number of candidates that require full verification.
+
+The table gives median times for the same 1 MiB `nibbles` workload over three
+Criterion runs per revision per logical CPU on the same host. Each run used
+30 samples, a 0.2 s warm-up, 0.6 s measurement time and 5,000 resamples.
+We varied the order of the three binaries between runs. Compare within each
+row because host load and clock speed vary.
+
+| CPU | Original `d3fa988` | `997a744` | Third probe | Time saved vs `997a744` |
+|---|---:|---:|---:|---:|
+| 2 | 50.19 µs | 55.28 µs | 45.06 µs | 18.5% |
+| 8 | 43.83 µs | 49.28 µs | 40.99 µs | 16.8% |
+
+In a separate full suite run on CPU 8, exact and mixed searches took
+22.08 and 21.87 µs, compared with 22.32 and 22.11 µs at `997a744`.
+Sparse, moderate and frequent took 22.96, 23.31 and 25.90 µs, compared
+with 22.05, 23.11 and 25.50 µs. All three remained faster than the original
+26.92, 27.80 and 27.92 µs. The short case rose from 7.01 to 7.55 ns.
+
+To repeat the focused measurement, substitute the desired logical CPU and
+use the same `pattern_scan` harness for each revision.
+
+```sh
+taskset -c 8 cargo bench -p memdiver-core --bench pattern_scan -- nibbles \
+  --warm-up-time 0.2 --measurement-time 0.6 --sample-size 30 --nresamples 5000
+```
 
 ## Eight signatures in one loaded PE
 
