@@ -347,7 +347,7 @@ fn next_field<'a>(line: &'a [u8], position: &mut usize) -> Option<&'a [u8]> {
 #[cfg(target_os = "linux")]
 fn query_region_linux(address: Address) -> Option<Region> {
     let maps = std::fs::read("/proc/self/maps").ok()?;
-    for line in maps.split(|byte| *byte == b'\n') {
+    for line in memdiver_sys::maps_lines(&maps) {
         if line.is_empty() {
             continue;
         }
@@ -408,7 +408,7 @@ fn enumerate_regions_linux() -> Result<Vec<Region>> {
         source: memdiver_sys::Error::from(source),
     })?;
     let mut regions = Vec::new();
-    for line in maps.split(|byte| *byte == b'\n') {
+    for line in memdiver_sys::maps_lines(&maps) {
         if line.is_empty() {
             continue;
         }

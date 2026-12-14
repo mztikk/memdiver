@@ -9,6 +9,18 @@ use std::path::PathBuf;
 
 use crate::{Protection, RawRegion, RegionKind};
 
+/// Splits a procfs maps snapshot on LF without decoding or trimming path bytes.
+/// Keep empty lines for diagnostics and include a final unterminated line.
+pub fn maps_lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    memchr::memchr_iter(b'\n', data)
+        .chain(std::iter::once(data.len()))
+        .scan(0, move |start, end| {
+            let line = &data[*start..end];
+            *start = end + 1;
+            Some(line)
+        })
+}
+
 /// The parsed fields of one `/proc/<pid>/maps` line.
 #[derive(Debug)]
 pub struct MapsFields<'a> {
@@ -147,5 +159,19 @@ fn permission(actual: u8, expected: u8, flag: Protection) -> Result<Protection, 
         byte if byte == expected => Ok(flag),
         b'-' => Ok(Protection::empty()),
         other => Err(format!("invalid permission byte {:?}", char::from(other))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_lines_matches_raw_byte_split() {
+        let data = b"\nabc\xff\r\n\n/with spaces\nlast";
+        for end in 0..=data.len() {
+            let prefix = &data[..end];
+            assert!(maps_lines(prefix).eq(prefix.split(|&byte| byte == b'\n')));
+        }
     }
 }

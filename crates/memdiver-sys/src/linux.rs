@@ -1025,7 +1025,7 @@ pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
     profile_scope!("local_regions");
     let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
     let mut regions = Vec::new();
-    for line in maps.split(|byte| *byte == b'\n') {
+    for line in crate::maps_lines(&maps) {
         if line.is_empty() {
             continue;
         }
@@ -1041,7 +1041,7 @@ pub fn local_regions() -> Result<Vec<RawRegion>, Error> {
 /// process, from `/proc/self/maps`.
 fn local_region_protection(address: u64) -> Result<Protection, Error> {
     let maps = std::fs::read("/proc/self/maps").map_err(io_error)?;
-    for line in maps.split(|byte| *byte == b'\n') {
+    for line in crate::maps_lines(&maps) {
         if line.is_empty() {
             continue;
         }
@@ -1186,7 +1186,7 @@ struct MapsEntry {
 
 fn parse_maps(data: &[u8], pid: u32, include_paths: bool) -> Result<Vec<MapsEntry>, Error> {
     let mut entries = Vec::new();
-    for (index, line) in data.split(|byte| *byte == b'\n').enumerate() {
+    for (index, line) in crate::maps_lines(data).enumerate() {
         if line.is_empty() {
             continue;
         }
@@ -1550,15 +1550,16 @@ mod tests {
 
     #[test]
     fn parse_maps_sorts_and_numbers_lines() {
-        let data = b"2000-3000 rw-p 0 00:00 0 [heap]\n1000-2000 r-xp 0 00:00 0 /bin/app\n";
+        let data = b"2000-3000 rw-p 0 00:00 0 [heap]\n1000-2000 r-xp 0 00:00 0 /bin/app";
         let entries = parse_maps(data, 7, true).expect("valid maps");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].region.base, 0x1000);
         assert_eq!(entries[1].region.base, 0x2000);
 
-        let error = parse_maps(b"1000-2000 rw-p 0 00:00 0\nbad\n", 7, true).expect_err("must fail");
+        let error =
+            parse_maps(b"1000-2000 rw-p 0 00:00 0\n\nbad\n", 7, true).expect_err("must fail");
         assert_eq!(error.kind(), ErrorKind::MalformedData);
-        assert!(error.message().contains("line 2"));
+        assert!(error.message().contains("line 3"));
     }
 
     fn raw_entry(

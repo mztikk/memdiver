@@ -144,7 +144,7 @@ pub fn mapped_image(maps: &[u8], names: &[String]) -> Option<(u64, PathBuf)> {
     let mut lowest: Option<u64> = None;
     let mut path: Option<PathBuf> = None;
     let mut executable = false;
-    for line in maps.split(|byte| *byte == b'\n') {
+    for line in memdiver_sys::maps_lines(maps) {
         if line.is_empty() {
             continue;
         }

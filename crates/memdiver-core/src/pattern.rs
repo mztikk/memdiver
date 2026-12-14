@@ -5,13 +5,9 @@ use std::fmt;
 use memchr::{memchr, memchr_iter};
 use wide::u8x64;
 
-use crate::{Error, Result};
+use crate::{Error, Result, SIMD_ENABLED};
 
 const SIMD_LANES: usize = u8x64::LANES as usize;
-const SIMD_ENABLED: bool = cfg!(any(
-    target_feature = "sse2",
-    all(target_arch = "aarch64", target_feature = "neon")
-));
 
 const MAX_PATTERN_LEN: usize = 1024 * 1024;
 

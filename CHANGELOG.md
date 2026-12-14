@@ -9,6 +9,10 @@ version is bumped for backwards-incompatible changes.
 
 ### Changed
 
+- UTF-16LE reads check for NUL in blocks of 16 units on SSE2 and AArch64
+  NEON builds. Strict C-string reads, PE import and export name parsing, and
+  procfs maps line splitting now use `memchr`. Run `just bench-parsing` to
+  measure these paths with in-memory inputs.
 - Slice and process pattern scans now use a shared SIMD filter on SSE2 and
   AArch64 NEON builds. The existing `memchr` and scalar paths handle short
   inputs and other targets. Run `just bench-pattern` to measure slice scans.

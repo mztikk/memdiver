@@ -22,6 +22,7 @@ windows-direct-syscalls = []
 profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
 
 [dependencies]
+memchr.workspace = true
 bitflags.workspace = true
 profiling = { workspace = true, optional = true }
 

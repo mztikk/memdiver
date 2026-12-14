@@ -288,6 +288,7 @@ dependencies = [
 name = "memdiver-image"
 version = "0.6.0"
 dependencies = [
+ "memchr",
  "profiling",
  "thiserror",
 ]
@@ -320,6 +321,7 @@ version = "0.6.0"
 dependencies = [
  "bitflags",
  "libc",
+ "memchr",
  "profiling",
  "windows-sys 0.101.0",
 ]

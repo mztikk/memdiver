@@ -349,7 +349,7 @@ pub enum CodeWriteFailure {
     Write(Box<Error>),
 }
 
-pub use maps::{MapsFields, parse_maps_fields, parse_maps_region};
+pub use maps::{MapsFields, maps_lines, parse_maps_fields, parse_maps_region};
 
 /// The result of a failed [`ProcessHandle::write_code`] call.
 ///

@@ -115,6 +115,21 @@ fn fixture(is_64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn pe_string_terminator_must_be_in_the_same_section() {
+    let mut data = fixture(true);
+    data[TEXT_RAW..RDATA_RAW].fill(b'x');
+    data[RDATA_RAW] = 0;
+    let image = PeImage::parse(&data).unwrap();
+    assert!(matches!(
+        image.read_c_string(0x1000),
+        Err(PeError::OutOfBounds { .. })
+    ));
+    data[RDATA_RAW - 1] = 0;
+    let image = PeImage::parse(&data).unwrap();
+    assert_eq!(image.read_c_string(0x1000).unwrap(), "x".repeat(511));
+}
+
+#[test]
 fn parses_pe32_and_pe32_plus_headers() {
     for is_64 in [false, true] {
         let data = fixture(is_64);

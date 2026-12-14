@@ -19,6 +19,7 @@ exclude = ["src/tests.rs"]
 profile-with-puffin = ["dep:profiling", "profiling/profile-with-puffin"]
 
 [dependencies]
+memchr.workspace = true
 profiling = { workspace = true, optional = true }
 thiserror.workspace = true
 

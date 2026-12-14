@@ -1101,14 +1101,11 @@ impl<'a> PeImage<'a> {
             size: 1,
         })?;
         let tail = &tail[..tail.len().min(MAX_STRING + 1)];
-        let end = tail
-            .iter()
-            .position(|byte| *byte == 0)
-            .ok_or(PeError::OutOfBounds {
-                field: "unterminated or overlong string",
-                offset,
-                size: MAX_STRING + 1,
-            })?;
+        let end = memchr::memchr(0, tail).ok_or(PeError::OutOfBounds {
+            field: "unterminated or overlong string",
+            offset,
+            size: MAX_STRING + 1,
+        })?;
         // Validate that the terminator and every preceding byte belong to the
         // same header/section range rather than a following section.
         self.read_rva(rva, end + 1)?;

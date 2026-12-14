@@ -44,5 +44,10 @@ criterion.workspace = true
 name = "pattern_scan"
 harness = false
 
+[[bench]]
+name = "parsing"
+harness = false
+required-features = ["testing"]
+
 [lints]
 workspace = true

@@ -333,7 +333,7 @@ pub trait MemoryExt: Memory {
             });
         }
         let bytes = self.read_bytes(address, max_length)?;
-        match bytes.iter().position(|byte| *byte == 0) {
+        match memchr::memchr(0, &bytes) {
             Some(position) => Ok(bytes[..position].to_vec()),
             None => Err(Error::UnterminatedString {
                 pid: self.pid(),

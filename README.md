@@ -82,7 +82,9 @@ does not provide yet.
   targets use `memchr` for exact anchors or a scalar search for nibble masks.
 * **Navigation primitives.** Pointer-width detection, pointer-chain resolution,
   bounded C/UTF-16 string reads, and module-at-address lookup turn raw addresses
-  into usable values.
+  into usable values. C-string reads use `memchr` to find the first NUL.
+  On SSE2 and AArch64 NEON builds, UTF-16LE reads check 16 complete code units
+  at a time. Short tails and other targets use scalar comparisons.
 * **Value and batch operations.** Typed values can be scanned directly, and
   independent ranges can be read or written in one call with the failing entry
   identified in the error.
@@ -568,9 +570,14 @@ just check           # fmt, clippy, tests, doc tests, docs
 just ci              # check + Windows cross-check/clippy
 just test            # unit/integration tests only (cargo-nextest)
 just bench-pattern   # Criterion slice scans on random and repeated bytes
+just bench-parsing   # Criterion string reads and procfs maps parsing
 just wine-test       # Windows x86_64 and i686 tests under Wine
 just example         # run the inspection example
 ```
+
+Set `MEMDIVER_TEST_PE` to a DLL with named exports and imports to include
+both tables in `just bench-parsing`. The benchmarks use in-memory buffers
+to measure parsing independently of process reads and file I/O.
 
 Tests run under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
 --locked`), which starts one process per test; doc tests run through

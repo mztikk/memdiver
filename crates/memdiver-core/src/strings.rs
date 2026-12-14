@@ -1,10 +1,11 @@
 //! Bounded string reads.
 
-use crate::profile::profile_scope;
 use memchr::memchr;
 use memdiver_sys::ErrorKind as OsErrorKind;
+use wide::u16x16;
 
-use crate::{Address, Error, Process, Result};
+use crate::profile::profile_scope;
+use crate::{Address, Error, Process, Result, SIMD_ENABLED};
 
 const STRING_CHUNK_BYTES: usize = 4096;
 
@@ -194,26 +195,46 @@ where
 
         // A partial transfer can end on an odd byte; only whole UTF-16 units
         // are meaningful.
-        let complete_units = filled / 2;
+        let (pairs, _) = buffer[..filled].as_chunks::<2>();
         units
-            .try_reserve(complete_units)
+            .try_reserve(pairs.len())
             .map_err(|source| Error::Allocation {
-                len: complete_units.saturating_mul(2),
+                len: pairs.len() * 2,
                 source,
             })?;
-        for pair in buffer[..complete_units * 2].as_chunks::<2>().0 {
-            let unit = u16::from_le_bytes([pair[0], pair[1]]);
-            if unit == 0 {
-                return Ok(String::from_utf16_lossy(&units));
-            }
-            units.push(unit);
-        }
-        if filled < byte_len {
+        if append_utf16(&mut units, pairs) || filled < byte_len {
             return Ok(String::from_utf16_lossy(&units));
         }
         offset_units += chunk_units;
     }
     Ok(String::from_utf16_lossy(&units))
+}
+
+/// Appends complete little-endian units up to the first NUL. Returns true if
+/// found. Decode only after joining chunks so surrogate pairs can span them.
+fn append_utf16(units: &mut Vec<u16>, mut pairs: &[[u8; 2]]) -> bool {
+    if SIMD_ENABLED {
+        let (blocks, tail) = pairs.as_chunks::<16>();
+        for block in blocks {
+            let values = block.map(u16::from_le_bytes);
+            let zeros = u16x16::from_array(values).simd_eq(u16x16::splat(0));
+            if zeros.any() {
+                let end = zeros.to_bitmask().trailing_zeros() as usize;
+                units.extend_from_slice(&values[..end]);
+                return true;
+            }
+            units.extend_from_slice(&values);
+        }
+        pairs = tail;
+    }
+    for &pair in pairs {
+        let unit = u16::from_le_bytes(pair);
+        if unit == 0 {
+            return true;
+        }
+        units.push(unit);
+    }
+    false
 }
 
 /// Returns `true` when a failed string chunk must abort the whole read rather
@@ -234,13 +255,14 @@ mod tests {
     const BASE: u64 = 0x2000;
 
     /// Copies the readable prefix and reports a short transfer at `limit`.
-    fn bounded_read(
-        data: &'static [u8],
-        limit: usize,
-    ) -> impl FnMut(Address, &mut [u8]) -> Result<()> {
+    fn bounded_read(data: &[u8], limit: usize) -> impl FnMut(Address, &mut [u8]) -> Result<()> {
         move |address, buffer| {
             let offset = usize::try_from(address.get() - BASE).expect("offset");
-            let available = data.len().saturating_sub(offset).min(limit);
+            let available = data
+                .len()
+                .saturating_sub(offset)
+                .min(limit)
+                .min(buffer.len());
             buffer[..available].copy_from_slice(&data[offset..offset + available]);
             if available < buffer.len() {
                 Err(Error::PartialRead {
@@ -342,6 +364,31 @@ mod tests {
         let error = read_c_string_with(1, Address::new(BASE), 64, &mut read)
             .expect_err("an inaccessible first chunk must fail");
         assert!(matches!(error, Error::PartialRead { .. }));
+    }
+
+    #[test]
+    fn utf16_stops_at_first_zero_unit_in_every_lane_and_tail() {
+        // Adjacent zero bytes in different units are not a terminator.
+        let original = [0x0041u16, 0x0100, 0xd800, 0x42].repeat(10);
+        for end in 0..=original.len() {
+            let mut pairs: Vec<_> = original.iter().copied().map(u16::to_le_bytes).collect();
+            pairs[end..].fill([0, 0]);
+            let mut units = vec![0x43];
+            assert_eq!(append_utf16(&mut units, &pairs), end < original.len());
+            assert_eq!(units[0], 0x43);
+            assert_eq!(&units[1..], &original[..end]);
+        }
+    }
+
+    #[test]
+    fn utf16_surrogate_pair_survives_chunk_boundary_and_odd_partial_read() {
+        let prefix = "a".repeat(STRING_CHUNK_BYTES / 2 - 1);
+        let text = format!("{prefix}🦀{}", "b".repeat(16));
+        let mut bytes: Vec<_> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        bytes.push(0x41);
+        let read = bounded_read(&bytes, bytes.len());
+        let actual = read_utf16_string_with(1, Address::new(BASE), bytes.len(), read).unwrap();
+        assert_eq!(actual, text);
     }
 
     #[test]

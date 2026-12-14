@@ -98,3 +98,7 @@ bench-local-puffin-on:
 
 # All three benchmark configurations, for the instrumentation overhead.
 bench-local-all: bench-local bench-local-puffin bench-local-puffin-on
+
+# Benchmark string reads and maps parsing. Set MEMDIVER_TEST_PE to include PE tables.
+bench-parsing:
+    cargo bench -p memdiver-core --features testing --bench parsing

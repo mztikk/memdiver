@@ -4,7 +4,7 @@
 mod common;
 
 use common::Fixture;
-use memdiver::{Address, Error, PointerWidth, Process};
+use memdiver::{Address, Error, MemoryExt, PointerWidth, Process};
 
 fn write_pointer(
     process: &Process,
@@ -211,6 +211,27 @@ fn reads_bounded_c_strings() {
         matches!(error, Error::AddressRange { .. }),
         "unexpected {error:?}"
     );
+}
+
+#[test]
+fn strict_c_string_uses_first_nul_within_the_window() {
+    let fixture = Fixture::spawn();
+    let mut bytes = [b'x'; 256];
+    bytes[239] = 0;
+    bytes[255] = 0;
+    let at = fixture.address;
+    fixture.process.write(at, &bytes).unwrap();
+    assert_eq!(
+        fixture
+            .process
+            .read_c_bytes_strict(at, bytes.len())
+            .unwrap(),
+        &bytes[..239]
+    );
+    assert!(matches!(
+        fixture.process.read_c_bytes_strict(at, 239),
+        Err(Error::UnterminatedString { .. })
+    ));
 }
 
 #[test]
